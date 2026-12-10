@@ -11,7 +11,7 @@ import { itemStateOf, type ItemState } from './item-state.js';
 import { asPersonCrew, withOwnRefusal, type PersonCaller, type PersonCrewError } from './person-crew.js';
 import type { PersonCrews, PersonShipDoor, RecordedPersonDelivery } from './ports.js';
 import type { RoutingPlace } from './routing.js';
-import { askingOf, staleOf, type Asking } from './stale-item.js';
+import { askingOf, isWithdrawalOnly, staleOf, type Asking } from './stale-item.js';
 
 /** A page of the record: what one screen shows (performance, a page that fits it). */
 export const RECORD_PAGE_SIZE = 20;
@@ -59,11 +59,6 @@ export interface RecordRead {
 }
 
 export type ReadRecord = (input: { caller: PersonCaller; cursor: DeliveryId | null }) => Promise<Result<RecordRead, PersonCrewError>>;
-
-/** Whether a delivery only withdraws or replaces nothing new: a withdrawal, shown on the question or step it names, never an item of its own. */
-function isWithdrawalOnly(asking: Asking): boolean {
-  return (asking.withdrawnQuestionId !== null || asking.withdrawnStepId !== null) && asking.askedQuestionId === null && asking.stepId === null;
-}
 
 /**
  * Use case: a person reads Done (Bridge, CC4, CC12), their person ship's

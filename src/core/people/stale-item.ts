@@ -54,6 +54,16 @@ export function staleOf(asking: Asking, among: readonly Asking[]): Stale | null 
   return withdrawer === undefined ? null : staleBy(withdrawer);
 }
 
+/** Whether a delivery only withdraws: a withdrawal, shown on the question or step it names, never an item of its own (Bridge, CC11). */
+export function isWithdrawalOnly(asking: Asking): boolean {
+  return (asking.withdrawnQuestionId !== null || asking.withdrawnStepId !== null) && asking.askedQuestionId === null && asking.stepId === null;
+}
+
+/** Whether a delivery waits on the person no more though the fleet holds it: a withdrawal, or a question or step its asker withdrew or replaced (decision 0038). */
+export function isSettled(asking: Asking, among: readonly Asking[]): boolean {
+  return isWithdrawalOnly(asking) || staleOf(asking, among) !== null;
+}
+
 /** How a question or step is stale by the delivery that withdraws or replaces it: a replacement asks one of its own. */
 export function staleBy(withdrawer: Asking): Stale {
   const at = withdrawer.sentAt.toISOString();
