@@ -10,6 +10,7 @@ import { chatInboxEntryOf, chatOpenedEntryOf, type ChatInboxEntry } from './inbo
 import { asPersonCrew, type PersonCaller, type PersonCrewError, type PersonCrewToken } from './person-crew.js';
 import type { OpenedDeliveries, PersonCrews, PersonDelivery, PersonShipDoor } from './ports.js';
 import { ownStepsInBridgeOnly, routingOf, type RoutingDefaults, type Routes } from './routing.js';
+import { askingOf, isSettled, type Asking } from './stale-item.js';
 
 /** A person's inbox: how many deliveries wait and each of them, and the ones they opened and have not answered or done yet. */
 export interface Inbox {
@@ -127,7 +128,9 @@ async function receiveWaiting(deps: WaitingDeps, crewToken: string): Promise<Res
  * leaves out of what waits is left out of the count too. The gateway's own
  * steps are never listed: they show in Bridge only (BH8). A meeting's added,
  * mic and ended notices are never listed either, nor counted: the record
- * keeps them.
+ * keeps them. Nor is a withdrawal (CC11), which core sends even for a
+ * question already dealt with (decision 0038), nor a question or step its
+ * asker withdrew or replaced: as in Bridge, neither waits on the person.
  */
 export function createReadInbox(deps: { crewPersonShip: CrewPersonShip; crews: PersonCrews; door: PersonShipDoor; held: HeldDeliveries; opened: OpenedDeliveries; routes: Routes; defaults: RoutingDefaults; connections: Pick<ConnectionStore, 'binding'> }): ReadInbox {
   return async (caller) => {
@@ -139,13 +142,14 @@ export function createReadInbox(deps: { crewPersonShip: CrewPersonShip; crews: P
     const [routes, gateway] = await Promise.all([deps.routes.list(ship), deps.connections.binding(ship.fleetId)]);
     const routing = ownStepsInBridgeOnly(routingOf(routes, deps.defaults), gateway?.shipId);
     const isWaiting = new Set<string>(waiting.value.deliveries.map(({ deliveryId }) => deliveryId));
-    const listed = waiting.value.deliveries.filter((delivery) => !isMeetingNotice(delivery.contentType) && routing.isShowing('chat', delivery));
     const opened = await deps.opened.list(ship.fleetId, ship.shipId);
+    const asking: Asking[] = [...waiting.value.deliveries.map(askingOf), ...opened];
+    const listed = waiting.value.deliveries.filter((delivery) => !isMeetingNotice(delivery.contentType) && !isSettled(askingOf(delivery), asking) && routing.isShowing('chat', delivery));
     return ok({
       waiting: waiting.value.waiting - (waiting.value.deliveries.length - listed.length),
       deliveries: listed.map(chatInboxEntryOf),
       // One opened before the gateway kept its content type is everything else.
-      opened: opened.filter(({ deliveryId, contentType, sentAt, senderShipId }) => !isWaiting.has(deliveryId) && !isMeetingNotice(contentType ?? '') && routing.isShowing('chat', { contentType: contentType ?? '', sentAt, senderShipId })).map(chatOpenedEntryOf),
+      opened: opened.filter((delivery) => !isWaiting.has(delivery.deliveryId) && !isMeetingNotice(delivery.contentType ?? '') && !isSettled(delivery, asking) && routing.isShowing('chat', { ...delivery, contentType: delivery.contentType ?? '' })).map(chatOpenedEntryOf),
     });
   };
 }
