@@ -7,6 +7,7 @@ import type { OpenedDelivery, PersonDelivery } from './ports.js';
 import { createReadInbox } from './read-inbox.js';
 import { ITEM_JOBS, routingDefaultsOf } from './routing.js';
 import { createReadInboxState } from './read-inbox-state.js';
+import { createReadWaitingCount } from './read-waiting-count.js';
 
 // Every answer of a person's tools carries the state of their inbox beside
 // it (gateway #256, design Q3): counts only, from one core call, so reading
@@ -90,5 +91,39 @@ describe("the state of a person's inbox, beside every answer of their tools", ()
 
   it('refuses a caller with no person ship', async () => {
     await expect(readInboxState(1).readInboxState({ fleetId: FLEET_ID, grantId: 'grant-2' })).resolves.toMatchObject({ isOk: false, error: { kind: 'NOT_A_PERSON' } });
+  });
+});
+
+describe('the state of a person\'s inbox counts no question withdrawal: it settles the question it names (decision 0038)', () => {
+  const QUESTION_ID = '0f8c2a4e-6b1d-4c3a-9e57-2d8b1f6a7c90';
+  const WITHDRAWN = aPersonDelivery({ deliveryId: 'dlv_01m3tbfspe96yf1rnr4ank0030', askedQuestionId: QUESTION_ID });
+  const WITHDRAWAL = aPersonDelivery({
+    deliveryId: 'dlv_01m3tbfspe96yf1rnr4ank0031',
+    contentType: 'application/vnd.aeolus.question-withdrawal+json',
+    payload: `{"questionId":"${QUESTION_ID}"}`,
+    headline: null,
+    askedQuestionId: null,
+    withdrawnQuestionId: QUESTION_ID,
+  });
+
+  it('counts neither a withdrawal nor the question it withdrew as waiting', async () => {
+    await expect(readInboxState([WITHDRAWN, WITHDRAWAL]).readInboxState(CHARLOTTE_GRANT)).resolves.toEqual({ isOk: true, value: { waiting: 0, opened: 0 } });
+  });
+
+  it('counts no opened question its asker withdrew', async () => {
+    await opened.save({ ...OPENED, contentType: 'application/vnd.aeolus.question+json', askedQuestionId: QUESTION_ID });
+
+    await expect(readInboxState([WITHDRAWAL]).readInboxState(CHARLOTTE_GRANT)).resolves.toEqual({ isOk: true, value: { waiting: 0, opened: 0 } });
+  });
+
+  it("agrees with aeolus_inbox and the app's count on what waits: one open question", async () => {
+    const alone = aPersonDelivery({ ...WITHDRAWAL, deliveryId: 'dlv_01m3tbfspe96yf1rnr4ank0032', withdrawnQuestionId: '7d1e9b3c-2a4f-4e8d-b6c1-5f0a9e3d2b71' });
+    const { door, held, readInboxState: readState } = readInboxState([aPersonDelivery(), WITHDRAWN, WITHDRAWAL, alone]);
+    const readInbox = createReadInbox({ crewPersonShip: fakeCrewPersonShip(crews), crews, door, held, opened, routes: memoryRoutes([]), defaults: routingDefaultsOf(ITEM_JOBS.map((job) => ({ job, place: 'chat' as const }))), connections: memoryConnectionStore() });
+    const readWaitingCount = createReadWaitingCount({ crewPersonShip: fakeCrewPersonShip(crews), crews, door, held, opened });
+
+    const [state, inbox, app] = await Promise.all([readState(CHARLOTTE_GRANT), readInbox(CHARLOTTE_GRANT), readWaitingCount(CHARLOTTE_GRANT)]);
+
+    expect({ state: state.isOk && state.value.waiting, inbox: inbox.isOk && inbox.value.waiting, app: app.isOk && app.value.count }).toEqual({ state: 1, inbox: 1, app: 1 });
   });
 });

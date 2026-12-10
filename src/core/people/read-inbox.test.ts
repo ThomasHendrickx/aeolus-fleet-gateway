@@ -443,3 +443,46 @@ describe('a chat lists no meeting notice: it is informational or out of date, an
     expect(read.isOk && read.value).toEqual({ waiting: 0, deliveries: [], opened: [] });
   });
 });
+
+describe('a chat lists no question withdrawal: it settles the question it names (decision 0038, Bridge CC11)', () => {
+  const QUESTION_ID = '0f8c2a4e-6b1d-4c3a-9e57-2d8b1f6a7c90';
+  const QUESTION = aPersonDelivery({ askedQuestionId: QUESTION_ID });
+  const WITHDRAWAL = aPersonDelivery({
+    deliveryId: 'dlv_01m3tbfspe96yf1rnr4ank0031',
+    messageId: 'msg_01m3tbfspe96yf1rnr4ank0031',
+    contentType: 'application/vnd.aeolus.question-withdrawal+json',
+    payload: `{"questionId":"${QUESTION_ID}"}`,
+    headline: null,
+    askedQuestionId: null,
+    withdrawnQuestionId: QUESTION_ID,
+    sentAt: new Date('2026-10-19T08:10:00.000Z'),
+  });
+
+  it('neither lists nor counts a withdrawal that waits alone, as core sends one for a question already dealt with', async () => {
+    const read = await readInbox([WITHDRAWAL]).readInbox(CHARLOTTE_GRANT);
+
+    expect(read.isOk && read.value).toEqual({ waiting: 0, deliveries: [], opened: [] });
+  });
+
+  it('neither lists nor counts a waiting question its asker withdrew, nor its withdrawal', async () => {
+    const read = await readInbox([QUESTION, WITHDRAWAL]).readInbox(CHARLOTTE_GRANT);
+
+    expect(read.isOk && read.value).toEqual({ waiting: 0, deliveries: [], opened: [] });
+  });
+
+  it('leaves out a question the person opened once its asker withdrew it', async () => {
+    await opened.save({ ...OPENED, contentType: 'application/vnd.aeolus.question+json', askedQuestionId: QUESTION_ID });
+
+    const read = await readInbox([WITHDRAWAL]).readInbox(CHARLOTTE_GRANT);
+
+    expect(read.isOk && read.value).toEqual({ waiting: 0, deliveries: [], opened: [] });
+  });
+
+  it('lists a question of another asker with the same uuid: only its own asker withdraws it', async () => {
+    const otherAsker = aPersonDelivery({ deliveryId: 'dlv_01m3tbfspe96yf1rnr4ank0032', senderShipId: 'shp_01m3tbfspe96yf1rnr4ank9oth', askedQuestionId: QUESTION_ID });
+
+    const read = await readInbox([otherAsker, WITHDRAWAL]).readInbox(CHARLOTTE_GRANT);
+
+    expect(read.isOk && { waiting: read.value.waiting, listed: read.value.deliveries.map(({ deliveryId }) => deliveryId) }).toEqual({ waiting: 1, listed: ['dlv_01m3tbfspe96yf1rnr4ank0032'] });
+  });
+});
