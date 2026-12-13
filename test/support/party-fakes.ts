@@ -3,7 +3,7 @@ import type { FleetId, ShipId, VerifiedFact } from '@aeolus-fleet/common';
 import type { FleetDoor, FleetRefusal } from '../../src/core/connection/ports.js';
 import type { Party } from '../../src/core/parties/party.js';
 import type { ActorCredential } from '../../src/core/actors/credential-of.js';
-import type { AuthorizationServers, ClientSecretSeals, SealedClientSecret, DiscoveredSignIn, DiscoveryFailure, PartyStore, ProxyShipDoor, ProxyShipReads, ProxyShipsAsActor, ScopeRequirementsStore } from '../../src/core/parties/ports.js';
+import type { AuthorizationServers, ClientSecretDrafts, SuppliedClientSecret, DiscoveredSignIn, DiscoveryFailure, PartyStore, ProxyShipDoor, ProxyShipReads, ProxyShipsAsActor, ScopeRequirementsStore } from '../../src/core/parties/ports.js';
 import { changedRequirements, NO_SCOPE_REQUIREMENTS, type ScopeRequirements } from '../../src/core/parties/scope-requirements.js';
 import { err, ok, type Result } from '../../src/core/shared/result.js';
 import { FLEET_ID } from './fleet-fakes.js';
@@ -265,15 +265,26 @@ export function fakeAuthorizationServers(discovered: Result<DiscoveredSignIn, Di
   return { servers, registered };
 }
 
-/** Client secret seals in memory: a seal is its index, opened only by this double, as the gateway's own key opens only its own. */
-export function memoryClientSecretSeals(): ClientSecretSeals & { sealed: SealedClientSecret[] } {
-  const sealed: SealedClientSecret[] = [];
+/** Client secret drafts in memory: each kept under the next id, in its fleet, found until it expires and ended once. */
+export function memoryClientSecretDrafts(): ClientSecretDrafts & { held: Map<string, SuppliedClientSecret> } {
+  const held = new Map<string, SuppliedClientSecret>();
   return {
-    sealed,
-    seal: (secret) => {
-      sealed.push(secret);
-      return `seal-${String(sealed.length - 1)}`;
+    held,
+    keep: (draft, at) => {
+      for (const [id, kept] of held) {
+        if (kept.expiresAt.getTime() <= at.getTime()) held.delete(id);
+      }
+      const id = `draft-${String(held.size)}-${draft.clientId}`;
+      held.set(id, draft);
+      return Promise.resolve(id);
     },
-    open: (seal) => (seal.startsWith('seal-') ? sealed[Number(seal.slice('seal-'.length))] : undefined),
+    find: (fleetId, draftId, at) => {
+      const kept = held.get(draftId);
+      return Promise.resolve(kept?.fleetId === fleetId && kept.expiresAt.getTime() > at.getTime() ? kept : undefined);
+    },
+    end: (fleetId, draftId) => {
+      if (held.get(draftId)?.fleetId === fleetId) held.delete(draftId);
+      return Promise.resolve();
+    },
   };
 }
