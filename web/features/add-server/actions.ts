@@ -48,6 +48,7 @@ export type ApproveState = { kind: 'idle' } | { kind: 'refused'; requestId: stri
 interface SignInScopes {
   kept: string[];
   offered: string[];
+  issuer: string;
   isOfflineAccessAsked: boolean;
 }
 
