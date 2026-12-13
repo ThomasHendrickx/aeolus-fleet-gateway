@@ -2,10 +2,11 @@ import type { FleetId } from '@aeolus-fleet/common';
 
 import type { PartySignIns } from '../party-grants/ports.js';
 import { refuse, type DomainError } from '../shared/errors.js';
-import type { Err, Result } from '../shared/result.js';
+import type { Clock } from '../shared/clock.js';
+import { ok, type Err, type Result } from '../shared/result.js';
 import type { SignInClient, TokenEndpointAuthMethod, UrlClientMode } from '../vault/credential.js';
 import type { ApproveParty, ApprovePartyRefusal } from './approve-party.js';
-import type { AuthorizationServers, DiscoveredSignIn, PartyStore } from './ports.js';
+import type { AuthorizationServers, ClientSecretSeals, DiscoveredSignIn, PartyStore } from './ports.js';
 import { discoverSignIn } from './discover-sign-in.js';
 import type { ShownParty } from './shown-party.js';
 import { checkClientChoice, type ClientChoiceRefusal } from './sign-in-offer.js';
@@ -21,7 +22,14 @@ export type AddSignInServerRefusal =
 export type SignInClientChoice =
   | { readonly source: 'automatic' }
   | { readonly source: 'url'; readonly mode: UrlClientMode }
-  | { readonly source: 'fixed'; readonly clientId: string; readonly clientSecret: string | null; readonly tokenEndpointAuthMethod: TokenEndpointAuthMethod };
+  | {
+      readonly source: 'fixed';
+      readonly clientId: string;
+      readonly clientSecret: string | null;
+      /** The secret as the client step sealed it, in its place (oauth-fixed-clients Q1). */
+      readonly clientSecretSeal?: string;
+      readonly tokenEndpointAuthMethod: TokenEndpointAuthMethod;
+    };
 
 export type AddSignInServer = (input: Omit<Parameters<ApproveParty>[0], 'credential'> & { readonly client?: SignInClientChoice }) => Promise<Result<ShownParty, AddSignInServerRefusal>>;
 
@@ -78,6 +86,8 @@ export function createAddSignInServer(deps: {
   servers: AuthorizationServers;
   signIns: Pick<PartySignIns, 'deleteClient'>;
   servesOutsideParties: (fleetId: FleetId) => Promise<boolean>;
+  seals: ClientSecretSeals;
+  clock: Clock;
   /** Where the outside authorization server sends each person back after their sign-in. */
   redirectUri: string;
   /** Allocate a distinct public URL under the configured gateway address. */
@@ -95,6 +105,18 @@ export function createAddSignInServer(deps: {
     }
     const deleted = await deps.signIns.deleteClient({ ...client, registrationClientUri, registrationAccessToken });
     return deleted.isOk ? result : refuse('COMMISSION_REFUSED', `${result.error.message}. The automatically registered client deletion failed; remote cleanup is incomplete.`);
+  };
+  /** The choice with a sealed secret opened in its place: only a seal the gateway made for this fleet, server and client id, before it expires. */
+  const unsealedChoiceOf = (choice: SignInClientChoice, at: { fleetId: FleetId; url: string }): Result<SignInClientChoice, DomainError<'SIGN_IN_CHECK_FAILED'>> => {
+    if (choice.source !== 'fixed' || choice.clientSecretSeal === undefined) {
+      return ok(choice);
+    }
+    const { clientSecretSeal, ...supplied } = choice;
+    const sealed = deps.seals.open(clientSecretSeal);
+    if (sealed?.fleetId !== at.fleetId || sealed.url !== at.url || sealed.clientId !== supplied.clientId || sealed.expiresAt.getTime() <= deps.clock.now().getTime()) {
+      return refuse('SIGN_IN_CHECK_FAILED', 'The client secret is no longer held: go back to the client and enter it again.');
+    }
+    return ok({ ...supplied, clientSecret: sealed.clientSecret });
   };
   return async (input) => {
     const { operatorFleetId: fleetId, name, url, requestId } = input;
@@ -114,7 +136,11 @@ export function createAddSignInServer(deps: {
       return discovered;
     }
     const signIn = discovered.value;
-    const choice = input.client ?? { source: 'automatic' };
+    const unsealed = unsealedChoiceOf(input.client ?? { source: 'automatic' }, { fleetId, url });
+    if (!unsealed.isOk) {
+      return unsealed;
+    }
+    const choice = unsealed.value;
     const checked = checkClientChoice(signIn, choice);
     if (!checked.isOk) {
       return refusalOf(signIn, checked.error);

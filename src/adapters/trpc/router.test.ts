@@ -2356,12 +2356,33 @@ describe("a person adding a server reads its sign-in through the gateway's API (
     const reads: unknown[] = [];
     context.readSignIn = (input) => {
       reads.push(input);
-      return Promise.resolve(ok({ offer: OFFER, clientRefusal: { kind: 'methodNotStated' as const, stated: ['client_secret_post' as const, 'client_secret_basic' as const] } }));
+      return Promise.resolve(ok({ offer: OFFER, clientRefusal: { kind: 'methodNotStated' as const, stated: ['client_secret_post' as const, 'client_secret_basic' as const] }, clientSecretSeal: null }));
     };
     const client = { source: 'fixed' as const, clientId: '1234567890-abc.apps.googleusercontent.com', clientSecret: null, tokenEndpointAuthMethod: 'none' as const };
 
-    await expect(gatewayRouter.createCaller(context).parties.readSignIn({ url: GOOGLE_URL, client })).resolves.toEqual({ offer: OFFER, clientRefusal: { kind: 'methodNotStated', stated: ['client_secret_post', 'client_secret_basic'] } });
+    await expect(gatewayRouter.createCaller(context).parties.readSignIn({ url: GOOGLE_URL, client })).resolves.toEqual({ offer: OFFER, clientRefusal: { kind: 'methodNotStated', stated: ['client_secret_post', 'client_secret_basic'] }, clientSecretSeal: null });
     expect(reads).toEqual([{ fleetId: FLEET, url: GOOGLE_URL, client }]);
+  });
+
+  it('answers a fitting supplied secret only sealed (Q1)', async () => {
+    const { context } = aContext(ARGO_COOKIE);
+    context.readSignIn = () => Promise.resolve(ok({ offer: OFFER, clientRefusal: null, clientSecretSeal: 'a-seal' }));
+
+    await expect(gatewayRouter.createCaller(context).parties.readSignIn({ url: GOOGLE_URL, client: { source: 'fixed', clientId: 'client', clientSecret: 'a-secret', tokenEndpointAuthMethod: 'client_secret_post' } })).resolves.toEqual({ offer: OFFER, clientRefusal: null, clientSecretSeal: 'a-seal' });
+  });
+
+  it('passes a sealed secret on to adding the server, in place of the secret', async () => {
+    const { context } = aContext(ARGO_COOKIE);
+    const additions: unknown[] = [];
+    context.addSignInServer = (input) => {
+      additions.push(input);
+      return Promise.resolve(ok({ name: input.name, kind: 'mcpServer', url: input.url, credentialKind: 'personSignIn', state: 'crewed', proxyShipId: null, ownerShipId: OWNER, concurrencyLimit: 4 }));
+    };
+    const client = { source: 'fixed' as const, clientId: 'client', clientSecret: null, clientSecretSeal: 'a-seal', tokenEndpointAuthMethod: 'client_secret_post' as const };
+
+    await gatewayRouter.createCaller(context).parties.approve({ requestId: 'sealed', name: 'google-calendar', url: GOOGLE_URL, ownerShipId: OWNER, credential: { kind: 'personSignIn', client } });
+
+    expect(additions).toMatchObject([{ client }]);
   });
 
   it.each([

@@ -519,6 +519,8 @@ const readSignInOutputSchema = z.object({
       z.object({ kind: z.literal('methodNotStated'), stated: z.array(AUTH_METHOD_SCHEMA).readonly() }),
     ])
     .nullable(),
+  /** A fitting supplied client's secret, sealed for adding the server: the secret is never answered back. */
+  clientSecretSeal: z.string().nullable(),
 });
 
 const CHECK_CODES = {
@@ -618,6 +620,8 @@ const signInClientChoiceSchema = z.discriminatedUnion('source', [
     source: z.literal('fixed'),
     clientId: z.string().min(1),
     clientSecret: z.string().nullable(),
+    /** The secret as the client step sealed it, in its place (oauth-fixed-clients Q1). */
+    clientSecretSeal: z.string().min(1).optional(),
     tokenEndpointAuthMethod: z.enum(['none', 'client_secret_post', 'client_secret_basic']),
   }),
 ]);

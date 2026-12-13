@@ -54,6 +54,7 @@ import { createRemoveGrant } from './core/party-grants/remove-grant.js';
 import { createStartPartySignIn } from './core/party-grants/start-party-sign-in.js';
 import { signInServersOf } from './core/parties/sign-in-servers.js';
 import { createPartySignIns } from './adapters/oauth/party-sign-ins.js';
+import { createClientSecretSeals } from './adapters/crypto/client-secret-seals.js';
 import { createPartySignInSeals } from './adapters/crypto/party-sign-in-seals.js';
 import { registerClientMetadataDocumentRoutes, urlClientIdOf } from './adapters/http/client-metadata-document-routes.js';
 import { ownStepPartyOf, PARTY_SIGN_IN_DONE_PATH, partyPageUrlOf, registerPartySignInRoutes } from './adapters/http/party-sign-in-routes.js';
@@ -1172,6 +1173,7 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
   };
   // A person's own sign-in to a server where each person signs in (decision 0067), sent back to the redirect URI every party's client was registered with.
   const authorizationServers = createAuthorizationServers();
+  const clientSecretSeals = createClientSecretSeals(options.gatewaySecret);
   const partySignInRedirectUri = `${issuer}${PARTY_SIGN_IN_DONE_PATH}`;
   const partySignInSeals = createPartySignInSeals(options.gatewaySecret);
   const partySignIn: Context['partySignIn'] = {
@@ -1208,8 +1210,8 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
     connect,
     approveParty,
     partySignIn,
-    addSignInServer: createAddSignInServer({ approveParty, parties, servers: authorizationServers, signIns: partySignIns, servesOutsideParties, redirectUri: partySignInRedirectUri, newUrlClientId: urlClientIdOf(issuer) }),
-    readSignIn: createReadSignIn({ servers: authorizationServers, servesOutsideParties }),
+    addSignInServer: createAddSignInServer({ approveParty, parties, servers: authorizationServers, signIns: partySignIns, servesOutsideParties, seals: clientSecretSeals, clock, redirectUri: partySignInRedirectUri, newUrlClientId: urlClientIdOf(issuer) }),
+    readSignIn: createReadSignIn({ servers: authorizationServers, servesOutsideParties, seals: clientSecretSeals, clock }),
     addClientParty: createAddClientParty({ parties, approveClientParty, clients: oauthClients, secrets: oauthSecrets }),
     addA2aClient,
     addA2aAgent,

@@ -144,3 +144,23 @@ export interface AuthorizationServers {
   /** Registers a confidential client for the authorization code flow; the server's own error when it refuses or does not answer. */
   register(registrationEndpoint: string, client: { clientName: string; redirectUri: string; scope: string }): Promise<Result<RegisteredClient, { readonly reason: string }>>;
 }
+
+/** A supplied client's secret as the client step hands it to adding the server, bound to the fleet, the server and the client id it was entered for. */
+export interface SealedClientSecret {
+  readonly fleetId: FleetId;
+  readonly url: string;
+  readonly clientId: string;
+  readonly clientSecret: string;
+  readonly expiresAt: Date;
+}
+
+/**
+ * Outbound port: seals a supplied client's secret so the browser carries it
+ * between the client and owner steps unread (oauth-fixed-clients Q1); only
+ * the gateway opens it.
+ */
+export interface ClientSecretSeals {
+  seal(secret: SealedClientSecret): string;
+  /** The secret a seal holds; none for one the gateway did not seal. */
+  open(seal: string): SealedClientSecret | undefined;
+}
