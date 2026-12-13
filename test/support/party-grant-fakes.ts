@@ -212,8 +212,8 @@ export function fakePartySignIns() {
     revocation: revoking(),
   };
   const signIns: PartySignIns = {
-    authorizeUrl: (client, { state: sealed, codeChallenge, redirectUri }) =>
-      `${client.authorizationEndpoint}?${new URLSearchParams({ response_type: 'code', client_id: client.clientId, redirect_uri: redirectUri, scope: client.scope, state: sealed, code_challenge: codeChallenge, code_challenge_method: 'S256', resource: client.resource }).toString()}`,
+    authorizeUrl: (client, { state: sealed, codeChallenge, redirectUri, isOfflineAccessAsked }) =>
+      `${client.authorizationEndpoint}?${new URLSearchParams({ response_type: 'code', client_id: client.clientId, redirect_uri: redirectUri, scope: client.scope, state: sealed, code_challenge: codeChallenge, code_challenge_method: 'S256', resource: client.resource, ...(isOfflineAccessAsked ? { access_type: 'offline', prompt: 'consent' } : {}) }).toString()}`,
     redeemCode: (client, { code, verifier, redirectUri }) => {
       if (state.failure !== undefined) {
         return Promise.resolve(err(state.failure));
