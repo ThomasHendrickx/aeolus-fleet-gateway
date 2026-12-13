@@ -267,7 +267,9 @@ describe('the scopes each person is asked to allow, on the client step (after-cl
   });
 
   it('lists the scopes in one column at phone width, more as the window grows', () => {
-    expect(clientStep()).toMatch(/data-testid="sign-in-scopes-list"[^>]*class="[^"]*grid-cols-\[repeat\(auto-fill,minmax\(250px,1fr\)\)\][^"]*max-sm:grid-cols-1/);
+    const list = [...clientStep().matchAll(/<div[^>]*>/g)].map(([tag]) => tag).find((tag) => tag.includes('data-testid="sign-in-scopes-list"')) ?? '';
+
+    expect([list.includes('grid-cols-[repeat(auto-fill,minmax(250px,1fr))]'), list.includes('max-sm:grid-cols-1')]).toEqual([true, true]);
   });
 });
 

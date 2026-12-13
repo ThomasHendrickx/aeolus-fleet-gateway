@@ -42,7 +42,14 @@ export async function checkServer(_previous: AddServerState, form: FormData): Pr
  * what the browser sent; or a server where each person signs in added, whose
  * approver signs in next (Q15). Any other server added goes to its page.
  */
-export type ApproveState = { kind: 'idle' } | { kind: 'refused'; requestId: string; fields: Record<string, string>; message: string } | { kind: 'added'; name: string };
+export type ApproveState = { kind: 'idle' } | { kind: 'refused'; requestId: string; fields: Record<string, string>; message: string } | { kind: 'added'; name: string; signInScopes: SignInScopes | null };
+
+/** A sign-in server's scopes as the gateway added it (oauth-fixed-clients Q3, Q4). */
+interface SignInScopes {
+  kept: string[];
+  offered: string[];
+  isOfflineAccessAsked: boolean;
+}
 
 export async function approveServer(_previous: ApproveState, form: FormData): Promise<ApproveState> {
   const fleetId = fieldOf(form, FLEET_FIELD);
@@ -55,6 +62,7 @@ export async function approveServer(_previous: ApproveState, form: FormData): Pr
   const api = await requestApi(fleetId);
   const credential = credentialOf(form);
   let name: string;
+  let signInScopes: SignInScopes | null;
   try {
     const approved = await api.parties.approve.mutate({
       requestId,
@@ -66,11 +74,12 @@ export async function approveServer(_previous: ApproveState, form: FormData): Pr
       tools: toolChoiceOf(form),
     });
     name = approved.name;
+    signInScopes = approved.kind === 'mcpServer' ? approved.signInScopes : null;
   } catch (error) {
     return { kind: 'refused', requestId, fields, message: refusalMessageOf(error) };
   }
   if (credential.kind === SIGN_IN_CREDENTIAL.kind) {
-    return { kind: 'added', name };
+    return { kind: 'added', name, signInScopes };
   }
   redirect(inFleet(partyPath(name), fleetId));
 }
