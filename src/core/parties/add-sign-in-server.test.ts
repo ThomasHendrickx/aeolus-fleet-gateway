@@ -133,13 +133,12 @@ describe('an approver adds an outside MCP server where each person signs in (dec
     expect(parties.held.size).toBe(0);
   });
 
-  it("is refused with the server's error when it refuses the registration, keeping nothing", async () => {
+  it("is refused with the server's error when it refuses the registration, naming the other choices and keeping nothing (section 6, U4)", async () => {
     const attio = fakeAuthorizationServers(ok(ATTIO_SIGN_IN), err({ reason: 'invalid_redirect_uri' }));
 
     const added = await adding(attio.servers)(anAddition());
 
-    expect(added).toMatchObject({ isOk: false, error: { kind: 'REGISTRATION_REFUSED' } });
-    expect(!added.isOk && added.error.message).toContain('invalid_redirect_uri');
+    expect(added).toMatchObject({ isOk: false, error: { kind: 'REGISTRATION_REFUSED', message: 'The authorization server https://app.attio.com refused the registration: invalid_redirect_uri. Go back to the client and choose a supplied client or a gateway URL.' } });
     expect({ commissioned: fleet.state.commissioned, parties: parties.held.size }).toEqual({ commissioned: [], parties: 0 });
   });
 
