@@ -9,7 +9,7 @@
 
 const GOOGLE_AUTH = 'https://www.googleapis.com/auth/';
 
-const GOOGLE_DESCRIPTIONS: Readonly<Record<string, string>> = {
+const GOOGLE_DESCRIPTIONS: ReadonlyMap<string, string> = new Map(Object.entries({
   'calendar.readonly': 'See your calendars and events',
   'calendar.events.readonly': 'See events on all your calendars',
   'calendar.freebusy': 'See when you are free or busy',
@@ -28,7 +28,7 @@ const GOOGLE_DESCRIPTIONS: Readonly<Record<string, string>> = {
   'drive.metadata': 'See and change information about your Google Drive files',
   'drive.appdata': 'See, create and delete its own data in your Google Drive',
   drive: 'See, change, create and delete all your Google Drive files',
-};
+}));
 
 export interface ListedOutsideScope {
   scope: string;
@@ -59,7 +59,7 @@ function sharedStartOf(scopes: readonly string[]): string | null {
 }
 
 function descriptionOf(scope: string): string | null {
-  return scope.startsWith(GOOGLE_AUTH) ? (GOOGLE_DESCRIPTIONS[scope.slice(GOOGLE_AUTH.length)] ?? null) : null;
+  return scope.startsWith(GOOGLE_AUTH) ? (GOOGLE_DESCRIPTIONS.get(scope.slice(GOOGLE_AUTH.length)) ?? null) : null;
 }
 
 export function outsideScopeListOf(scopes: readonly string[]): OutsideScopeList {
