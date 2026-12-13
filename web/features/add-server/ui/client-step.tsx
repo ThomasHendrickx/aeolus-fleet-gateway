@@ -3,7 +3,7 @@
 import { useState } from 'react';
 
 import { FLEET_FIELD } from '../../forms/form-state';
-import { BUTTONS, COMPACT_CARD } from '../../forms/ui/look';
+import { BUTTONS, COMPACT_CARD, TOUCH_ACTION } from '../../forms/ui/look';
 import { SubmitButton } from '../../forms/ui/submit-button';
 import type { AddServerState } from '../actions';
 import { clientRefusalTextOf, type AuthMethod } from '../services/client-refusal';
@@ -52,10 +52,10 @@ export function ClientStep({ state, action, onBack, fleetId, redirectUri }: { st
         {chosen === 'url' ? <UrlClientFields fields={fields} redirectUri={redirectUri} isModeInvalid={refusal?.field === 'urlMode'} /> : null}
         {chosen === 'automatic' ? <p className="text-muted-foreground">The gateway registers a client of its own for this server when you add it.</p> : null}
         <div className="flex flex-wrap gap-2">
-          <SubmitButton pending="Checking the client…" testId="add-server-client-next">
+          <SubmitButton pending="Checking the client…" testId="add-server-client-next" className={TOUCH_ACTION}>
             Next
           </SubmitButton>
-          <button type="button" className={BUTTONS.secondary} onClick={onBack}>
+          <button type="button" className={`${BUTTONS.secondary} ${TOUCH_ACTION}`} onClick={onBack} data-testid="add-server-client-back">
             Back to the address
           </button>
         </div>

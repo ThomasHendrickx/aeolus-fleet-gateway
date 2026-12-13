@@ -33,7 +33,10 @@ export function AddressStep({ state, action, fleetId }: { state: { fields: Reado
           <span>Streamable HTTP address</span>
           <Input id={fieldId + '-0'} className={INPUT} type="url" name="url" defaultValue={state.fields.url ?? ''} placeholder="https://mcp.example.com/mcp" required />
         </Label>
-        <CredentialFields legend="The server's credential" fields={state.fields} noneHelp="The gateway sends no credential: for a server reached only on a private network." canEachPersonSignIn onKindChange={setKind} />
+        <CredentialFields legend="The server's credential" fields={state.fields} noneHelp="The gateway sends no credential: for a server reached only on a private network." canEachPersonSignIn onKindChange={setKind}>
+          {/* Said before Next reads the sign-in; a refusal says what happened instead. */}
+          {isSignIn && state.refusal === undefined ? <p className="text-muted-foreground">Next reads what the server&apos;s sign-in offers, so you choose its OAuth client knowing what fits. Nothing is added yet.</p> : null}
+        </CredentialFields>
         <div>
           <SubmitButton pending={isSignIn ? 'Reading the sign-in…' : 'Checking the server…'} testId="add-server-check">
             {isSignIn ? 'Next' : 'Check the server'}

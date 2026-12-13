@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 
 import { Input, Label } from '@aeolus-fleet/ui';
 
@@ -13,9 +13,10 @@ import { INPUT, LABEL, SELECT } from './look';
  * The credential the vault keeps for an outside party the gateway calls: its
  * kind, labelled by the legend alone, then only the fields of that kind. A secret is never shown back, so
  * it is typed again after a refusal. Only adding a server offers each person
- * signing in, whose OAuth client is chosen on the next step (decision 0067).
+ * signing in, whose OAuth client is chosen on the next step (decision 0067),
+ * with what Next does said beside it by the add page.
  */
-export function CredentialFields({ legend, fields, noneHelp, canEachPersonSignIn = false, onKindChange }: { legend: string; fields: Readonly<Record<string, string>>; noneHelp: string; canEachPersonSignIn?: boolean; onKindChange?: (kind: AddedCredentialKind) => void }) {
+export function CredentialFields({ legend, fields, noneHelp, canEachPersonSignIn = false, onKindChange, children }: { legend: string; fields: Readonly<Record<string, string>>; noneHelp: string; canEachPersonSignIn?: boolean; onKindChange?: (kind: AddedCredentialKind) => void; children?: ReactNode }) {
   const fieldId = useId();
   const kindOf = canEachPersonSignIn ? addedCredentialKindOf : credentialKindOf;
   const [credentialKind, setCredentialKind] = useState<AddedCredentialKind>(kindOf(fields.credentialKind ?? ''));
@@ -57,13 +58,11 @@ export function CredentialFields({ legend, fields, noneHelp, canEachPersonSignIn
           <Input id={fieldId + '-4'} className={INPUT} type="password" name="token" />
         </Label>
       ) : credentialKind === SIGN_IN_CREDENTIAL.kind ? (
-        <>
-          <p className="text-muted-foreground">Each person signs in for themselves. A ship calls under its owner&apos;s sign-in.</p>
-          <p className="text-muted-foreground">Next reads what the server&apos;s sign-in offers, so you choose its OAuth client knowing what fits. Nothing is added yet.</p>
-        </>
+        <p className="text-muted-foreground">Each person signs in for themselves. A ship calls under its owner&apos;s sign-in.</p>
       ) : (
         <p className="text-muted-foreground">{noneHelp}</p>
       )}
+      {children}
     </fieldset>
   );
 }

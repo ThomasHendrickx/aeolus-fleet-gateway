@@ -25,7 +25,8 @@ function FieldError({ refusal, field, id }: { refusal: ClientRefusalText | null;
  * A client the person creates at the service (decision 0074): the callback
  * URL to register there, to copy, then the client id, its authentication and
  * its secret, which the gateway keeps and never shows again (Q1). The
- * authentication starts at the first secret method the server states.
+ * authentication starts at the first secret method the server states. A
+ * refused client shows only the redirect URI beside the fields to correct.
  */
 export function SuppliedClientFields({ fields, offer, provider, redirectUri, refusal }: { fields: Readonly<Record<string, string>>; offer: SignInOffer; provider: SignInProvider; redirectUri: string; refusal: ClientRefusalText | null }) {
   const fieldId = useId();
@@ -33,15 +34,25 @@ export function SuppliedClientFields({ fields, offer, provider, redirectUri, ref
   const [method, setMethod] = useState<AuthMethod>(isAuthMethod(sent) ? sent : (offer.suppliedMethods.find((stated) => stated !== 'none') ?? 'none'));
   return (
     <div className="grid gap-3.5 border-t border-border pt-3.5">
-      <div className={LABEL}>
-        <span>
-          <b>1.</b> {provider.createStep}
-        </span>
-        <CopyField value={redirectUri} testId="add-server-callback-copy" />
-      </div>
-      <p>
-        <b>2.</b> Enter what {provider.name} shows you:
-      </p>
+      {refusal === null ? (
+        <>
+          <div className={LABEL}>
+            <span>
+              <b>1.</b> {provider.createStep}
+            </span>
+            <CopyField value={redirectUri} testId="add-server-callback-copy" />
+          </div>
+          <p>
+            <b>2.</b> Enter what {provider.name} shows you:
+          </p>
+        </>
+      ) : (
+        // Correcting a refused client: the redirect URI to check, not the steps to create the client again (after-client-refused).
+        <div className={LABEL}>
+          <span>Redirect URI to register at {provider.name}</span>
+          <CopyField value={redirectUri} testId="add-server-callback-copy" />
+        </div>
+      )}
       <Label htmlFor={fieldId + '-id'} className={LABEL}>
         <span>Client id</span>
         <Input id={fieldId + '-id'} className={INPUT} name="signInClientId" defaultValue={fields.signInClientId ?? ''} placeholder={provider.clientIdPlaceholder} required aria-invalid={refusal?.field === 'clientId'} aria-describedby={fieldId + '-id-error'} data-testid="sign-in-client-id" />
