@@ -230,6 +230,25 @@ export const ATTIO_SIGN_IN: DiscoveredSignIn = {
   openIdScopes: [],
 };
 
+/** A sign-in shaped as Google Calendar's metadata (oauth-fixed-clients, 13 Dec): no dynamic registration, confidential clients only, no scopes in its RFC 8414 metadata, its OpenID metadata's beside them. */
+export const GOOGLE_CALENDAR_SIGN_IN: DiscoveredSignIn = {
+  tokenEndpointAuthMethods: ['client_secret_post', 'client_secret_basic'],
+  revocationEndpointAuthMethods: ['client_secret_basic'],
+  isClientIdMetadataDocumentSupported: false,
+  resource: 'https://calendarmcp.googleapis.com/mcp/v1',
+  challengeScope: null,
+  resourceScopes: ['https://www.googleapis.com/auth/calendar.readonly', 'https://www.googleapis.com/auth/calendar.events'],
+  issuer: 'https://accounts.google.com',
+  authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
+  tokenEndpoint: 'https://oauth2.googleapis.com/token',
+  registrationEndpoint: null,
+  revocationEndpoint: 'https://oauth2.googleapis.com/revoke',
+  isIssuerInResponse: true,
+  codeChallengeMethods: ['plain', 'S256'],
+  serverScopes: [],
+  openIdScopes: ['openid', 'email', 'profile'],
+};
+
 /** An authorization server double: answers the sign-in it is given, and registers a new client each time, counting them. */
 export function fakeAuthorizationServers(discovered: Result<DiscoveredSignIn, DiscoveryFailure> = ok(ATTIO_SIGN_IN), registration: Result<undefined, { reason: string }> = ok(undefined)) {
   const registered: { registrationEndpoint: string; clientName: string; redirectUri: string; scope: string }[] = [];

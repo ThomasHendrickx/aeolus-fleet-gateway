@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { FLEET_ID, SHIP_ID, memoryConnectionStore } from '../../../test/support/fleet-fakes.js';
 import { plainHasher } from '../../../test/support/memory-installation.js';
-import { ATTIO_SIGN_IN, OWNER_SHIP_ID, PROXY_SHIP_ID, fakeAuthorizationServers, fakeProxyShipFleet, memoryPartyStore } from '../../../test/support/party-fakes.js';
+import { ATTIO_SIGN_IN, GOOGLE_CALENDAR_SIGN_IN, OWNER_SHIP_ID, PROXY_SHIP_ID, fakeAuthorizationServers, fakeProxyShipFleet, memoryPartyStore } from '../../../test/support/party-fakes.js';
 import type { PartySignIns } from '../party-grants/ports.js';
 import { err, ok } from '../shared/result.js';
 import { createAddSignInServer } from './add-sign-in-server.js';
@@ -197,6 +197,14 @@ describe("the outside scopes a person's sign-in asks for (Q8)", () => {
     await adding(attio.servers)(anAddition());
 
     expect(attio.registered[0]?.scope).toBe('mcp records');
+  });
+
+  it("adds openid and email from the issuer's OpenID metadata when its authorization server metadata lists no scopes, as Google's (Q5)", async () => {
+    const google = fakeAuthorizationServers(ok(GOOGLE_CALENDAR_SIGN_IN));
+
+    await adding(google.servers)(anAddition({ name: 'google-calendar', client: { source: 'fixed', clientId: '1234567890-abc.apps.googleusercontent.com', clientSecret: 'a-secret', tokenEndpointAuthMethod: 'client_secret_post' } }));
+
+    await expect(parties.find(FLEET_ID, 'google-calendar')).resolves.toMatchObject({ credential: { client: { scope: 'https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events openid email' } } });
   });
 });
 
