@@ -20,6 +20,7 @@ import { FLEET_FIELD, fieldOf, fieldsOf } from '../forms/form-state';
 import { addedServerCredentialOf, SIGN_IN_CREDENTIAL } from '../forms/server-credential';
 import type { OwnerChoice } from '../forms/ui/owner-field';
 import { partyPath } from '../outside-parties/paths';
+import { carriedFieldsOf } from './services/carried-fields';
 import type { ClientRefusal } from './services/client-refusal';
 import { CLIENT_STEP } from './steps';
 import { toolChoiceOf } from './tool-choice';
@@ -65,6 +66,7 @@ function credentialOf(form: FormData) {
     signInClientSource: fieldOf(form, 'signInClientSource'),
     signInClientId: fieldOf(form, 'signInClientId'),
     signInClientSecret: fieldOf(form, 'signInClientSecret'),
+    signInClientSecretSeal: fieldOf(form, 'signInClientSecretSeal'),
     signInClientAuthMethod: fieldOf(form, 'signInClientAuthMethod'),
     signInClientUrlMode: fieldOf(form, 'signInClientUrlMode'),
   });
@@ -88,7 +90,7 @@ function unreadSignIn(fields: Record<string, string>, error: unknown): AddServer
  * owner step. A client that does not fit stays on the client step with why.
  */
 async function nextForSignIn(api: GatewayApi, form: FormData): Promise<AddServerState> {
-  const fields = fieldsOf(form);
+  const fields = carriedFieldsOf(fieldsOf(form), null);
   const url = fieldOf(form, 'url');
   const credential = credentialOf(form);
   const isClientStep = fieldOf(form, 'step') === CLIENT_STEP;
@@ -109,7 +111,7 @@ async function nextForSignIn(api: GatewayApi, form: FormData): Promise<AddServer
   }
   try {
     const owners = await api.parties.ownerChoices.query();
-    return { step: 'owner', fields, tools: null, owners, requestId: randomUUID(), offer: read.offer };
+    return { step: 'owner', fields: carriedFieldsOf(fields, read.clientSecretSeal), tools: null, owners, requestId: randomUUID(), offer: read.offer };
   } catch (error) {
     return { step: 'client', fields, offer: read.offer, id: randomUUID(), message: refusalMessageOf(error) };
   }

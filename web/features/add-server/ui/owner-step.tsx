@@ -18,7 +18,7 @@ import { ToolsSection } from './tools-section';
 const CONCURRENCY_LIMIT_DEFAULT = '4';
 
 /** The credential fields, carried on from the address step to the owner step. */
-const CARRIED_FIELDS = ['url', 'credentialKind', 'token', 'clientId', 'clientSecret', 'issuer', 'scope', 'signInClientSource', 'signInClientId', 'signInClientSecret', 'signInClientAuthMethod', 'signInClientUrlMode'] as const;
+const CARRIED_FIELDS = ['url', 'credentialKind', 'token', 'clientId', 'clientSecret', 'issuer', 'scope', 'signInClientSource', 'signInClientId', 'signInClientSecretSeal', 'signInClientAuthMethod', 'signInClientUrlMode'] as const;
 
 /** The OAuth client chosen on the client step, as the owner step sums it up. */
 function clientSummaryOf(fields: Readonly<Record<string, string>>): ReactNode {
