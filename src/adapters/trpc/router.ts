@@ -40,6 +40,7 @@ import type { AddA2aAgent, AddA2aAgentRefusal } from '../../core/parties/add-a2a
 import type { MarkA2aAgent, MarkA2aAgentRefusal } from '../../core/a2a-out/mark-a2a-agent.js';
 import type { AddSignInServer, AddSignInServerRefusal } from '../../core/parties/add-sign-in-server.js';
 import type { ReadSignIn } from '../../core/parties/read-sign-in.js';
+import type { ChangeSignInScopes, ChangeSignInScopesRefusal } from '../../core/parties/change-sign-in-scopes.js';
 import type { ApprovedSignInPartyRefusal } from '../../core/party-grants/approved-sign-in-party.js';
 import type { EndAccountGrants } from '../../core/party-grants/end-account-grants.js';
 import type { ListGrants } from '../../core/party-grants/list-grants.js';
@@ -167,6 +168,7 @@ export interface Context {
   addSignInServer: AddSignInServer;
   /** What an outside server's sign-in offers, read before its client is chosen (oauth-fixed-clients Q7). */
   readSignIn: ReadSignIn;
+  changeSignInScopes: ChangeSignInScopes;
   /** A person's own sign-in to an outside MCP server where each person signs in (decision 0067). */
   partySignIn: { redirectUri: string; start: StartPartySignIn; readOwn: ReadOwnGrant; removeOwn: RemoveOwnGrant; list: ListGrants; remove: RemoveGrant };
   addClientParty: AddClientParty;
@@ -524,6 +526,13 @@ const readSignInOutputSchema = z.object({
   /** The draft a fitting supplied client's secret is kept in for adding the server: the secret is never answered back. */
   clientSecretDraftId: z.string().nullable(),
 });
+
+/** The refusals of changing the scopes kept on a server's page, as the API states them. */
+const CHANGE_SIGN_IN_SCOPES_CODES = {
+  NO_SUCH_PARTY: 'NOT_FOUND',
+  NO_SIGN_IN: 'BAD_REQUEST',
+  SCOPE_NOT_OFFERED: 'BAD_REQUEST',
+} as const satisfies Record<ChangeSignInScopesRefusal['kind'], TRPCError['code']>;
 
 const CHECK_CODES = {
   OUTSIDE_PARTIES_OFF: 'PRECONDITION_FAILED',
@@ -1038,6 +1047,21 @@ export const gatewayRouter = t.router({
           throw new TRPCError({ code: READ_SIGN_IN_CODES[read.error.kind], message: read.error.message });
         }
         return read.value;
+      }),
+    /**
+     * An actor holding fleet:manage changes, on a server's page, which scopes
+     * of its list each person's next sign-in asks for (decision 0067,
+     * oauth-fixed-clients Q3): the scopes as kept.
+     */
+    changeSignInScopes: managing(servedProcedure)
+      .input(z.strictObject({ name: shipHandleSchema, keptScopes: keptScopesSchema }))
+      .output(signInScopesSchema.unwrap())
+      .mutation(async ({ ctx, input }) => {
+        const changed = await ctx.changeSignInScopes({ fleetId: ctx.fleetId, ...input });
+        if (!changed.isOk) {
+          throw new TRPCError({ code: CHANGE_SIGN_IN_SCOPES_CODES[changed.error.kind], message: changed.error.message });
+        }
+        return changed.value;
       }),
     /**
      * argo approves an outside MCP server as a party: the gateway commissions
