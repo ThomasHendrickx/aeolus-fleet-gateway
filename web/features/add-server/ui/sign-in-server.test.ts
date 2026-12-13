@@ -15,9 +15,11 @@ const GOOGLE_URL = 'https://calendarmcp.googleapis.com/mcp/v1';
 const HOME_ASSISTANT_URL = 'https://home.example.org/api/mcp';
 const CALLBACK = 'https://gateway.example.org/outside-parties/sign-in/done';
 const GOOGLE_CLIENT_ID = '1234567890-abc.apps.googleusercontent.com';
+const CALENDAR_READ = 'https://www.googleapis.com/auth/calendar.readonly';
+const CALENDAR_EVENTS = 'https://www.googleapis.com/auth/calendar.events';
 const SIGN_IN_FIELDS = { url: GOOGLE_URL, credentialKind: 'personSignIn' };
-const GOOGLE_OFFER: SignInOffer = { issuer: 'https://accounts.google.com', isAutomaticOffered: false, hasRegistrationEndpoint: false, suppliedMethods: ['client_secret_post', 'client_secret_basic'], isUrlOffered: false, isUrlDocumentOffered: false, fits: 'fixed' };
-const HOME_ASSISTANT_OFFER: SignInOffer = { issuer: 'https://home.example.org', isAutomaticOffered: false, hasRegistrationEndpoint: false, suppliedMethods: ['none'], isUrlOffered: true, isUrlDocumentOffered: false, fits: 'url' };
+const GOOGLE_OFFER: SignInOffer = { issuer: 'https://accounts.google.com', isAutomaticOffered: false, hasRegistrationEndpoint: false, suppliedMethods: ['client_secret_post', 'client_secret_basic'], isUrlOffered: false, isUrlDocumentOffered: false, fits: 'fixed', scopes: [CALENDAR_READ, CALENDAR_EVENTS], isOfflineAccessAsked: true };
+const HOME_ASSISTANT_OFFER: SignInOffer = { issuer: 'https://home.example.org', isAutomaticOffered: false, hasRegistrationEndpoint: false, suppliedMethods: ['none'], isUrlOffered: true, isUrlDocumentOffered: false, fits: 'url', scopes: [], isOfflineAccessAsked: false };
 const SUPPLIED_FIELDS = { ...SIGN_IN_FIELDS, signInClientSource: 'fixed', signInClientId: GOOGLE_CLIENT_ID, signInClientAuthMethod: 'client_secret_post', signInClientSecretDraft: 'a-draft-id' };
 const OWNER: Extract<AddServerState, { step: 'owner' }> = {
   step: 'owner',
@@ -25,6 +27,7 @@ const OWNER: Extract<AddServerState, { step: 'owner' }> = {
   tools: null,
   owners: [{ shipId: 'shp_01m3tb1zgr5h2ffee12xnch8sw', name: 'thomas' }],
   requestId: 'a-request',
+  offer: GOOGLE_OFFER,
 };
 const ignored = () => undefined;
 
@@ -225,9 +228,74 @@ describe('the owner step after the client (after-owner)', () => {
 
 describe('the sign-in step (after-sign-in)', () => {
   it("says the server is added, with the approver's own sign-in next, or later on its page", () => {
-    const markup = renderToStaticMarkup(createElement(SignInStep, { fleetId: FLEET, name: 'google-calendar' }));
+    const markup = renderToStaticMarkup(createElement(SignInStep, { fleetId: FLEET, name: 'google-calendar', asks: null }));
 
     expect(textOf(markup)).toBe('1 Address 2 Client 3 Owner 4 Sign in google-calendar is added. Sign in to google-calendar for yourself. Its tools show after the first sign-in. Sign in to google-calendar Later');
     expect(markup).toContain(`href="/outside-parties/google-calendar?fleet=${FLEET}"`);
+  });
+});
+
+describe('the scopes each person is asked to allow, on the client step (after-client, Q3, Q4)', () => {
+  it("lists the server's scopes past their shared start, with what each allows, every one kept at first", () => {
+    const markup = clientStep();
+
+    expect(textOf(markup)).toContain("What each person is asked to allow Google names 2 scopes. Keep only what your fleet's ships need. Each person sees these on Google's own screen and can allow fewer. calendar.readonly See your calendars and events calendar.events Change events on all your calendars");
+    expect([...markup.matchAll(/role="checkbox"[^>]*aria-checked="(true|false)"/g)].map(([, checked]) => checked)).toEqual(['true', 'true']);
+  });
+
+  it('says how many are kept, where the scopes start, and that Google is asked for offline access, so a sign-in lasts', () => {
+    expect(textOf(clientStep())).toContain('2 of 2 kept. Scopes start with https://www.googleapis.com/auth/. Lasting sign-in: the gateway also asks Google for offline access, so a sign-in refreshes past the first hour.');
+  });
+
+  it('sends the scopes kept with Next', () => {
+    expect(clientStep()).toContain(`name="signInScopes" value="${CALENDAR_READ} ${CALENDAR_EVENTS}"`);
+  });
+
+  it('keeps the scopes kept before, coming back to the client', () => {
+    const markup = clientStep({ fields: { ...SIGN_IN_FIELDS, signInScopes: CALENDAR_EVENTS } });
+
+    expect([...markup.matchAll(/role="checkbox"[^>]*aria-checked="(true|false)"/g)].map(([, checked]) => checked)).toEqual(['false', 'true']);
+    expect(textOf(markup)).toContain('1 of 2 kept.');
+    expect(markup).toContain(`name="signInScopes" value="${CALENDAR_EVENTS}"`);
+  });
+
+  it('lists nothing to keep for a server that names no scopes', () => {
+    const markup = clientStep({ fields: { ...SIGN_IN_FIELDS, url: HOME_ASSISTANT_URL }, offer: HOME_ASSISTANT_OFFER });
+
+    expect(textOf(markup)).not.toContain('What each person is asked to allow');
+    expect(markup).not.toContain('name="signInScopes"');
+  });
+
+  it('lists the scopes in one column at phone width, more as the window grows', () => {
+    expect(clientStep()).toMatch(/data-testid="sign-in-scopes-list"[^>]*class="[^"]*grid-cols-\[repeat\(auto-fill,minmax\(250px,1fr\)\)\][^"]*max-sm:grid-cols-1/);
+  });
+});
+
+describe('the scopes on the owner step (after-owner)', () => {
+  it('sums up how many scopes of the list each person is asked for, and offline access', () => {
+    expect(textOf(ownerStep({ fields: { ...SUPPLIED_FIELDS, signInScopes: CALENDAR_EVENTS } }))).toContain(`OAuth client Supplied: ${GOOGLE_CLIENT_ID} Asks for 1 of 2 scopes, offline access`);
+  });
+
+  it('carries the scopes kept through to adding the server', () => {
+    expect(ownerStep({ fields: { ...SUPPLIED_FIELDS, signInScopes: CALENDAR_EVENTS } })).toContain(`name="signInScopes" value="${CALENDAR_EVENTS}"`);
+  });
+});
+
+describe('what the sign-in asks for, on the sign-in step (after-sign-in, Q4)', () => {
+  const signInStep = (asks: Parameters<typeof SignInStep>[0]['asks']) => renderToStaticMarkup(createElement(SignInStep, { fleetId: FLEET, name: 'google-calendar', asks }));
+
+  it('says what Google asks the approver to allow: the scopes kept and offline access', () => {
+    expect(textOf(signInStep({ provider: 'Google', scopeCount: 5, isOfflineAccessAsked: true }))).toContain('Sign in to google-calendar for yourself. Google asks you to allow 5 scopes and offline access. Its tools show after the first sign-in.');
+  });
+
+  it('says one scope, without offline access where it is not asked', () => {
+    expect(textOf(signInStep({ provider: 'app.attio.com', scopeCount: 1, isOfflineAccessAsked: false }))).toContain('app.attio.com asks you to allow 1 scope. Its tools show');
+  });
+
+  it('gives Sign in and Later the touch height at phone width, growing across the row', () => {
+    const markup = signInStep(null);
+    const actions = [...markup.matchAll(/<(?:button|a)[^>]*>/g)].map(([tag]) => tag).filter((tag) => tag.includes('add-server-sign-in-start') || tag.includes('add-server-sign-in-later'));
+
+    expect(actions.map((tag) => tag.includes('max-sm:h-(--size-control-touch)') && tag.includes('max-sm:flex-1'))).toEqual([true, true]);
   });
 });
