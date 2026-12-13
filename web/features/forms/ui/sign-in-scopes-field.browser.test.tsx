@@ -12,7 +12,8 @@ const CALENDAR_EVENTS = 'https://www.googleapis.com/auth/calendar.events';
 
 function sent(): string {
   const form = document.querySelector('form');
-  return form === null ? '' : String(new FormData(form).get('signInScopes'));
+  const value = form === null ? null : new FormData(form).get('signInScopes');
+  return typeof value === 'string' ? value : '';
 }
 
 describe('keeping scopes from the list', () => {
