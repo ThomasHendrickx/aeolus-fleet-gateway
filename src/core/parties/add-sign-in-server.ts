@@ -41,6 +41,9 @@ function scopeOf(discovered: DiscoveredSignIn): string {
   return [...asked, ...added].join(' ');
 }
 
+/** What a refused registration names next: the choices that need none, never switched to by themselves (section 6, U4; decision 0074). */
+const OTHER_CHOICES = 'Go back to the client and choose a supplied client or a gateway URL.';
+
 /** The refusal a client choice that does not fit the sign-in answers; it names the choices that may fit, never switching to one (decision 0074). */
 function refusalOf(signIn: DiscoveredSignIn, refusal: ClientChoiceRefusal): Err<DomainError<'NO_DYNAMIC_REGISTRATION' | 'SIGN_IN_CHECK_FAILED'>> {
   switch (refusal.kind) {
@@ -161,10 +164,10 @@ export function createAddSignInServer(deps: {
     const scope = scopeOf(signIn);
     const registered = await deps.servers.register(signIn.registrationEndpoint, { clientName: `Aeolus: ${name}`, redirectUri: deps.redirectUri, scope });
     if (!registered.isOk) {
-      return refuse('REGISTRATION_REFUSED', `The authorization server ${signIn.issuer} refused the registration: ${registered.error.reason}`);
+      return refuse('REGISTRATION_REFUSED', `The authorization server ${signIn.issuer} refused the registration: ${registered.error.reason}. ${OTHER_CHOICES}`);
     }
     if (!signIn.tokenEndpointAuthMethods.includes(registered.value.tokenEndpointAuthMethod)) {
-      return refuse('REGISTRATION_REFUSED', 'The registered authentication method is not supported by the discovered authorization server.');
+      return refuse('REGISTRATION_REFUSED', `The registered authentication method is not supported by the discovered authorization server. ${OTHER_CHOICES}`);
     }
     const client: SignInClient = {
       source: 'automatic',
