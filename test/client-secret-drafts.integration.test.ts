@@ -33,9 +33,9 @@ describe("supplied client secret drafts in the gateway's database", () => {
     const [one, two] = await Promise.all([drafts.keep(DRAFT, AT), drafts.keep(DRAFT, AT)]);
 
     expect({ isDistinct: one !== two, isLong: one.length >= 43, hasNoSecret: !one.includes(DRAFT.clientSecret) }).toEqual({ isDistinct: true, isLong: true, hasNoSecret: true });
-    await expect(drafts.find(ACME, one, AT)).resolves.toEqual(DRAFT);
-    await expect(drafts.find(LABS, one, AT)).resolves.toBeUndefined();
-    await expect(drafts.find(ACME, one, LATER)).resolves.toBeUndefined();
+    await expect(drafts.find(ACME, { draftId: one, at: AT })).resolves.toEqual(DRAFT);
+    await expect(drafts.find(LABS, { draftId: one, at: AT })).resolves.toBeUndefined();
+    await expect(drafts.find(ACME, { draftId: one, at: LATER })).resolves.toBeUndefined();
   });
 
   it('ends a draft once the server is added', async () => {
@@ -43,16 +43,16 @@ describe("supplied client secret drafts in the gateway's database", () => {
     const id = await drafts.keep(DRAFT, AT);
 
     await drafts.end(LABS, id);
-    await expect(drafts.find(ACME, id, AT)).resolves.toEqual(DRAFT);
+    await expect(drafts.find(ACME, { draftId: id, at: AT })).resolves.toEqual(DRAFT);
     await drafts.end(ACME, id);
-    await expect(drafts.find(ACME, id, AT)).resolves.toBeUndefined();
+    await expect(drafts.find(ACME, { draftId: id, at: AT })).resolves.toBeUndefined();
   });
 
   it('removes expired drafts when it keeps another', async () => {
     const drafts = createPrismaClientSecretDrafts(prisma);
     await drafts.keep({ ...DRAFT, expiresAt: AT }, AT);
 
-    await drafts.keep(DRAFT, LATER);
+    await drafts.keep({ ...DRAFT, expiresAt: new Date(LATER.getTime() + 1) }, LATER);
 
     await expect(prisma.clientSecretDraft.count({ where: { expiresAt: { lte: LATER } } })).resolves.toBe(0);
   });
@@ -63,6 +63,6 @@ describe("supplied client secret drafts in the gateway's database", () => {
 
     await createPrismaFleetForgetter(prisma).forget(ACME);
 
-    await expect(drafts.find(ACME, id, AT)).resolves.toBeUndefined();
+    await expect(drafts.find(ACME, { draftId: id, at: AT })).resolves.toBeUndefined();
   });
 });

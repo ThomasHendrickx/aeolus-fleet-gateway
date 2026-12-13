@@ -519,8 +519,8 @@ const readSignInOutputSchema = z.object({
       z.object({ kind: z.literal('methodNotStated'), stated: z.array(AUTH_METHOD_SCHEMA).readonly() }),
     ])
     .nullable(),
-  /** A fitting supplied client's secret, sealed for adding the server: the secret is never answered back. */
-  clientSecretSeal: z.string().nullable(),
+  /** The draft a fitting supplied client's secret is kept in for adding the server: the secret is never answered back. */
+  clientSecretDraftId: z.string().nullable(),
 });
 
 const CHECK_CODES = {
@@ -613,6 +613,9 @@ const credentialInputSchema = z.discriminatedUnion('kind', [
  * vault's, or each person signing in, for which the gateway registers the
  * party's client itself (decision 0067).
  */
+/** A draft id is 43 characters; a little room, and no more. */
+const CLIENT_SECRET_DRAFT_ID_MAX_LENGTH = 64;
+
 const signInClientChoiceSchema = z.discriminatedUnion('source', [
   z.strictObject({ source: z.literal('automatic') }),
   z.strictObject({ source: z.literal('url'), mode: z.enum(['plain', 'document']) }),
@@ -620,8 +623,8 @@ const signInClientChoiceSchema = z.discriminatedUnion('source', [
     source: z.literal('fixed'),
     clientId: z.string().min(1),
     clientSecret: z.string().nullable(),
-    /** The secret as the client step sealed it, in its place (oauth-fixed-clients Q1). */
-    clientSecretSeal: z.string().min(1).optional(),
+    /** The draft the client step kept the secret in, in the secret's place (oauth-fixed-clients Q1). */
+    clientSecretDraftId: z.string().min(1).max(CLIENT_SECRET_DRAFT_ID_MAX_LENGTH).optional(),
     tokenEndpointAuthMethod: z.enum(['none', 'client_secret_post', 'client_secret_basic']),
   }),
 ]);

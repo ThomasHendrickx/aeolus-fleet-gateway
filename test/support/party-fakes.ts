@@ -278,7 +278,7 @@ export function memoryClientSecretDrafts(): ClientSecretDrafts & { held: Map<str
       held.set(id, draft);
       return Promise.resolve(id);
     },
-    find: (fleetId, draftId, at) => {
+    find: (fleetId, { draftId, at }) => {
       const kept = held.get(draftId);
       return Promise.resolve(kept?.fleetId === fleetId && kept.expiresAt.getTime() > at.getTime() ? kept : undefined);
     },

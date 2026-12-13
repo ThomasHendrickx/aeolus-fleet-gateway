@@ -6,7 +6,7 @@ import type { Clock } from '../shared/clock.js';
 import { ok, type Err, type Result } from '../shared/result.js';
 import type { SignInClient, TokenEndpointAuthMethod, UrlClientMode } from '../vault/credential.js';
 import type { ApproveParty, ApprovePartyRefusal } from './approve-party.js';
-import type { AuthorizationServers, ClientSecretSeals, DiscoveredSignIn, PartyStore } from './ports.js';
+import type { AuthorizationServers, ClientSecretDrafts, DiscoveredSignIn, PartyStore } from './ports.js';
 import { discoverSignIn } from './discover-sign-in.js';
 import type { ShownParty } from './shown-party.js';
 import { checkClientChoice, type ClientChoiceRefusal } from './sign-in-offer.js';
@@ -26,8 +26,8 @@ export type SignInClientChoice =
       readonly source: 'fixed';
       readonly clientId: string;
       readonly clientSecret: string | null;
-      /** The secret as the client step sealed it, in its place (oauth-fixed-clients Q1). */
-      readonly clientSecretSeal?: string;
+      /** The draft the client step kept the secret in, in the secret's place (oauth-fixed-clients Q1). */
+      readonly clientSecretDraftId?: string;
       readonly tokenEndpointAuthMethod: TokenEndpointAuthMethod;
     };
 
@@ -86,7 +86,7 @@ export function createAddSignInServer(deps: {
   servers: AuthorizationServers;
   signIns: Pick<PartySignIns, 'deleteClient'>;
   servesOutsideParties: (fleetId: FleetId) => Promise<boolean>;
-  seals: ClientSecretSeals;
+  drafts: ClientSecretDrafts;
   clock: Clock;
   /** Where the outside authorization server sends each person back after their sign-in. */
   redirectUri: string;
@@ -106,17 +106,17 @@ export function createAddSignInServer(deps: {
     const deleted = await deps.signIns.deleteClient({ ...client, registrationClientUri, registrationAccessToken });
     return deleted.isOk ? result : refuse('COMMISSION_REFUSED', `${result.error.message}. The automatically registered client deletion failed; remote cleanup is incomplete.`);
   };
-  /** The choice with a sealed secret opened in its place: only a seal the gateway made for this fleet, server and client id, before it expires. */
-  const unsealedChoiceOf = (choice: SignInClientChoice, at: { fleetId: FleetId; url: string }): Result<SignInClientChoice, DomainError<'SIGN_IN_CHECK_FAILED'>> => {
-    if (choice.source !== 'fixed' || choice.clientSecretSeal === undefined) {
+  /** The choice with its draft's secret in place of the draft: only a draft kept for this fleet, server and client id, before it expires. */
+  const draftedChoiceOf = async (choice: SignInClientChoice, at: { fleetId: FleetId; url: string }): Promise<Result<SignInClientChoice, DomainError<'SIGN_IN_CHECK_FAILED'>>> => {
+    if (choice.source !== 'fixed' || choice.clientSecretDraftId === undefined) {
       return ok(choice);
     }
-    const { clientSecretSeal, ...supplied } = choice;
-    const sealed = deps.seals.open(clientSecretSeal);
-    if (sealed?.fleetId !== at.fleetId || sealed.url !== at.url || sealed.clientId !== supplied.clientId || sealed.expiresAt.getTime() <= deps.clock.now().getTime()) {
+    const { clientSecretDraftId, ...supplied } = choice;
+    const draft = await deps.drafts.find(at.fleetId, { draftId: clientSecretDraftId, at: deps.clock.now() });
+    if (draft?.url !== at.url || draft.clientId !== supplied.clientId) {
       return refuse('SIGN_IN_CHECK_FAILED', 'The client secret is no longer held: go back to the client and enter it again.');
     }
-    return ok({ ...supplied, clientSecret: sealed.clientSecret });
+    return ok({ ...supplied, clientSecret: draft.clientSecret });
   };
   return async (input) => {
     const { operatorFleetId: fleetId, name, url, requestId } = input;
@@ -136,11 +136,11 @@ export function createAddSignInServer(deps: {
       return discovered;
     }
     const signIn = discovered.value;
-    const unsealed = unsealedChoiceOf(input.client ?? { source: 'automatic' }, { fleetId, url });
-    if (!unsealed.isOk) {
-      return unsealed;
+    const drafted = await draftedChoiceOf(input.client ?? { source: 'automatic' }, { fleetId, url });
+    if (!drafted.isOk) {
+      return drafted;
     }
-    const choice = unsealed.value;
+    const choice = drafted.value;
     const checked = checkClientChoice(signIn, choice);
     if (!checked.isOk) {
       return refusalOf(signIn, checked.error);
@@ -182,7 +182,12 @@ export function createAddSignInServer(deps: {
         resource: signIn.resource,
         scope: scopeOf(signIn),
       };
-      return approve({ ...input, credential: { kind: 'personSignIn', client } });
+      const approved = await approve({ ...input, credential: { kind: 'personSignIn', client } });
+      // The draft ends once the server is added; a refusal keeps it, so the person can try again.
+      if (approved.isOk && input.client?.source === 'fixed' && input.client.clientSecretDraftId !== undefined) {
+        await deps.drafts.end(fleetId, input.client.clientSecretDraftId);
+      }
+      return approved;
     }
     if (signIn.registrationEndpoint === null) {
       return refusalOf(signIn, { kind: 'noDynamicRegistration' });
