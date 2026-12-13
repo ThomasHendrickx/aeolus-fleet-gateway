@@ -26,10 +26,19 @@ export type SignInClientChoice =
 
 export type AddSignInServer = (input: Omit<Parameters<ApproveParty>[0], 'credential'> & { readonly client?: SignInClientChoice }) => Promise<Result<ShownParty, AddSignInServerRefusal>>;
 
-/** The outside scopes each person's sign-in asks for (Q8): the 401's, else every scope the server lists, with offline_access and openid when the authorization server lists them. */
+/** The scopes a sign-in adds when only the issuer's OpenID metadata lists them, so the outside account is named, as Google's (oauth-fixed-clients Q5). */
+const ADDED_OPEN_ID_SCOPES = ['openid', 'email'];
+
+/**
+ * The outside scopes each person's sign-in asks for (Q8): the 401's, else
+ * every scope the server lists, with offline_access and openid when the
+ * authorization server lists them; when it lists none, openid and email
+ * when the issuer's OpenID metadata lists them (oauth-fixed-clients Q5).
+ */
 function scopeOf(discovered: DiscoveredSignIn): string {
   const asked = discovered.challengeScope === null ? [...discovered.resourceScopes] : discovered.challengeScope.split(' ');
-  const added = ADDED_SCOPES.filter((scope) => discovered.serverScopes.includes(scope) && !asked.includes(scope));
+  const [listed, addable] = discovered.serverScopes.length === 0 ? [discovered.openIdScopes, ADDED_OPEN_ID_SCOPES] : [discovered.serverScopes, ADDED_SCOPES];
+  const added = addable.filter((scope) => listed.includes(scope) && !asked.includes(scope));
   return [...asked, ...added].join(' ');
 }
 
