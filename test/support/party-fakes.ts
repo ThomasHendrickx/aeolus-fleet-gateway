@@ -44,12 +44,13 @@ export function memoryPartyStore(): PartyStore & { held: Map<string, Party> } {
       }
       return Promise.resolve();
     },
-    keepSignInScope: ({ fleetId, name }, scope) => {
+    keepSignInScope: ({ fleetId, name }, { requestId, clientId, scope }) => {
       const party = held.get(key(fleetId, name));
-      if (party?.kind === 'mcpServer' && party.credential.kind === 'personSignIn') {
-        held.set(key(fleetId, name), { ...party, credential: { ...party.credential, client: { ...party.credential.client, scope } } });
+      if (party?.kind !== 'mcpServer' || party.credential.kind !== 'personSignIn' || party.requestId !== requestId || party.credential.client.clientId !== clientId) {
+        return Promise.resolve(false);
       }
-      return Promise.resolve();
+      held.set(key(fleetId, name), { ...party, credential: { ...party.credential, client: { ...party.credential.client, scope } } });
+      return Promise.resolve(true);
     },
     remove: (fleetId, name) => {
       held.delete(key(fleetId, name));

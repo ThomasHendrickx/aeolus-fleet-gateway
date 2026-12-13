@@ -532,6 +532,7 @@ const CHANGE_SIGN_IN_SCOPES_CODES = {
   NO_SUCH_PARTY: 'NOT_FOUND',
   NO_SIGN_IN: 'BAD_REQUEST',
   SCOPE_NOT_OFFERED: 'BAD_REQUEST',
+  CONFLICT: 'CONFLICT',
 } as const satisfies Record<ChangeSignInScopesRefusal['kind'], TRPCError['code']>;
 
 const CHECK_CODES = {

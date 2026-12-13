@@ -2437,6 +2437,7 @@ describe("changing the scopes kept on a server's page (oauth-fixed-clients Q3)",
     ['NO_SUCH_PARTY', 'NOT_FOUND'],
     ['NO_SIGN_IN', 'BAD_REQUEST'],
     ['SCOPE_NOT_OFFERED', 'BAD_REQUEST'],
+    ['CONFLICT', 'CONFLICT'],
   ] as const)('answers %s as %s', async (kind, code) => {
     const { context } = aContext(ARGO_COOKIE);
     context.changeSignInScopes = () => Promise.resolve(err({ kind, message: 'Refused' }));
