@@ -296,6 +296,7 @@ import { createIsServed } from './core/installation/served.js';
 import { createSetFleetEnabled } from './core/installation/set-fleet-enabled.js';
 import { createAuthenticateOperator } from './core/operator/authenticate-operator.js';
 import { createAddSignInServer } from './core/parties/add-sign-in-server.js';
+import { createReadSignIn } from './core/parties/read-sign-in.js';
 import { createApproveClientParty, createApproveParty, type ApproveClientParty, type ApproveParty } from './core/parties/approve-party.js';
 import { createAddClientParty } from './core/parties/add-client-party.js';
 import { createCrewParty, type CrewParty } from './core/parties/crew-party.js';
@@ -1170,6 +1171,7 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
     return decided;
   };
   // A person's own sign-in to a server where each person signs in (decision 0067), sent back to the redirect URI every party's client was registered with.
+  const authorizationServers = createAuthorizationServers();
   const partySignInRedirectUri = `${issuer}${PARTY_SIGN_IN_DONE_PATH}`;
   const partySignInSeals = createPartySignInSeals(options.gatewaySecret);
   const partySignIn: Context['partySignIn'] = {
@@ -1206,7 +1208,8 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
     connect,
     approveParty,
     partySignIn,
-    addSignInServer: createAddSignInServer({ approveParty, parties, servers: createAuthorizationServers(), signIns: partySignIns, servesOutsideParties, redirectUri: partySignInRedirectUri, newUrlClientId: urlClientIdOf(issuer) }),
+    addSignInServer: createAddSignInServer({ approveParty, parties, servers: authorizationServers, signIns: partySignIns, servesOutsideParties, redirectUri: partySignInRedirectUri, newUrlClientId: urlClientIdOf(issuer) }),
+    readSignIn: createReadSignIn({ servers: authorizationServers, servesOutsideParties }),
     addClientParty: createAddClientParty({ parties, approveClientParty, clients: oauthClients, secrets: oauthSecrets }),
     addA2aClient,
     addA2aAgent,
