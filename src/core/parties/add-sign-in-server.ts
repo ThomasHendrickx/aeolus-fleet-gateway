@@ -184,7 +184,8 @@ export function createAddSignInServer(deps: {
     if (signIn.registrationEndpoint === null) {
       return refusalOf(signIn, { kind: 'noDynamicRegistration' });
     }
-    const registered = await deps.servers.register(signIn.registrationEndpoint, { clientName: `Aeolus: ${name}`, redirectUri: deps.redirectUri, scope });
+    // Registered for the server's whole list, so a scope kept later on the server's page can be asked (oauth-fixed-clients Q3).
+    const registered = await deps.servers.register(signIn.registrationEndpoint, { clientName: `Aeolus: ${name}`, redirectUri: deps.redirectUri, scope: [...scopes.offered, ...scopes.added].join(' ') });
     if (!registered.isOk) {
       return refuse('REGISTRATION_REFUSED', `The authorization server ${signIn.issuer} refused the registration: ${registered.error.reason}. ${OTHER_CHOICES}`);
     }
