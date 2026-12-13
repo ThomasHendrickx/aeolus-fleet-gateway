@@ -30,7 +30,7 @@ const registeredSchema = z.object({
   registration_access_token: z.string().optional(),
 });
 /** The part of an issuer's OpenID metadata the gateway reads when its RFC 8414 metadata lists no scopes (Q5). */
-const openIdScopesSchema = z.object({ scopes_supported: z.array(z.string()).default([]) });
+const openIdScopesSchema = z.object({ issuer: z.string(), scopes_supported: z.array(z.string()).default([]) });
 const registrationErrorSchema = z.object({ error: z.string(), error_description: z.string().optional() });
 
 const timedFetch: FetchLike = (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(ANSWER_WAIT_MS) });
@@ -43,16 +43,21 @@ function reasonOf(error: unknown): string {
 }
 
 /** What the server's 401 names, if it answers one: where its protected resource metadata is, and the scope it asks. */
-/** The scopes the issuer's OpenID metadata lists; none when it has no OpenID metadata or it does not answer. */
+/**
+ * The scopes the issuer's OpenID metadata lists, read where OpenID Connect
+ * Discovery 4 puts it: the issuer with its path, then the well-known suffix.
+ * None when it has no OpenID metadata, does not answer, or states another
+ * issuer (4.3).
+ */
 async function openIdScopesOf(issuer: string): Promise<string[]> {
   try {
-    const response = await timedFetch(new URL('/.well-known/openid-configuration', issuer).href, { headers: { accept: 'application/json' } });
+    const response = await timedFetch(`${issuer.replace(/\/$/, '')}/.well-known/openid-configuration`, { headers: { accept: 'application/json' } });
     if (!response.ok) {
       await response.body?.cancel();
       return [];
     }
     const parsed = openIdScopesSchema.safeParse(await response.json());
-    return parsed.success ? parsed.data.scopes_supported : [];
+    return parsed.success && parsed.data.issuer === issuer ? parsed.data.scopes_supported : [];
   } catch {
     return [];
   }
