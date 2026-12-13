@@ -6,11 +6,9 @@ import type { Err, Result } from '../shared/result.js';
 import type { SignInClient, TokenEndpointAuthMethod, UrlClientMode } from '../vault/credential.js';
 import type { ApproveParty, ApprovePartyRefusal } from './approve-party.js';
 import type { AuthorizationServers, DiscoveredSignIn, PartyStore } from './ports.js';
+import { discoverSignIn } from './discover-sign-in.js';
 import type { ShownParty } from './shown-party.js';
 import { checkClientChoice, type ClientChoiceRefusal } from './sign-in-offer.js';
-
-/** The PKCE method the gateway signs in with; an authorization server that does not state it is refused (MCP authorization). */
-const PKCE_METHOD = 'S256';
 
 /** The scopes a sign-in adds when the authorization server lists them: a refresh token, and the outside account's subject (Q8, Q13). */
 const ADDED_SCOPES = ['offline_access', 'openid'];
@@ -108,21 +106,11 @@ export function createAddSignInServer(deps: {
       return refuse('PARTY_EXISTS', `A party named ${name} was approved already`);
     }
 
-    const discovered = await deps.servers.discover(url);
+    const discovered = await discoverSignIn(deps.servers, url);
     if (!discovered.isOk) {
-      switch (discovered.error.kind) {
-        case 'unreachable':
-          return refuse('SERVER_UNREACHABLE', `The MCP server could not be reached: ${discovered.error.reason}`);
-        case 'noAuthorizationServer':
-          return refuse('NO_AUTHORIZATION_SERVER', `The server states no authorization server: ${discovered.error.reason}`);
-        case 'noServerMetadata':
-          return refuse('SIGN_IN_CHECK_FAILED', `The authorization server failed its check: ${discovered.error.reason}`);
-      }
+      return discovered;
     }
     const signIn = discovered.value;
-    if (!signIn.codeChallengeMethods.includes(PKCE_METHOD)) {
-      return refuse('SIGN_IN_CHECK_FAILED', `The authorization server ${signIn.issuer} does not state PKCE ${PKCE_METHOD}`);
-    }
     const choice = input.client ?? { source: 'automatic' };
     const checked = checkClientChoice(signIn, choice);
     if (!checked.isOk) {
