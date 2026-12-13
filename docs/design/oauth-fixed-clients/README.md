@@ -114,9 +114,9 @@ Where it stops for #467: the default choice refuses servers without dynamic regi
 
 Each is one decision, sent to Thomas through orchestrator-1 on 13 Dec with its context, options and a pick. The answer replaces the pick here.
 
-| # | Question | Pick (proposed) |
+| # | Question | Pick, or the answer where decided |
 | --- | --- | --- |
-| Q1 | Where the OAuth client id and secret live, and who sees them | As today: in the party's credential in the gateway database, the secret never shown again or carried; client id and callback URL shown on the server's page to people with `fleet:manage`. Sealing every outside credential at rest is [#469](https://github.com/ThomasHendrickx/aeolus-fleet-gateway/issues/469) |
+| Q1 | Where the OAuth client id and secret live, and who sees them | **Decided 13 Dec (option 1).** As today: in the party's credential in the gateway database, the secret never shown again or carried; client id and callback URL shown on the server's page to people with `fleet:manage`. Sealing every outside credential at rest is [#469](https://github.com/ThomasHendrickx/aeolus-fleet-gateway/issues/469) |
 | Q2 | How the gateway URL client id is served (Home Assistant) | One URL, both answers: client metadata JSON to a JSON request, a small HTML page (name, `rel=redirect_uri`) otherwise; the URL mode select goes |
 | Q3 | Which outside scopes each person is asked for | The person adding the server unticks scopes from the server's list; stored on the party, changeable on its page. Amends 0067 |
 | Q4 | How a lasting sign-in (refresh token) is asked for | For the issuer `https://accounts.google.com` only, the authorize request adds `access_type=offline` and `prompt=consent` |
