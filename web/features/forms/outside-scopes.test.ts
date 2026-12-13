@@ -25,6 +25,10 @@ describe("a sign-in server's scope list", () => {
     expect(outsideScopeListOf([`${GOOGLE_AUTH}drive.readonly`, 'openid'])).toMatchObject({ start: null, scopes: [{ name: `${GOOGLE_AUTH}drive.readonly`, description: 'See and download all your Google Drive files' }, { name: 'openid' }] });
   });
 
+  it("describes no scope named as one of an object's own properties", () => {
+    expect(outsideScopeListOf([`${GOOGLE_AUTH}__proto__`, `${GOOGLE_AUTH}toString`, `${GOOGLE_AUTH}constructor`]).scopes.map(({ description }) => description)).toEqual([null, null, null]);
+  });
+
   it('lists nothing for a server that names no scopes', () => {
     expect(outsideScopeListOf([])).toEqual({ start: null, scopes: [] });
   });

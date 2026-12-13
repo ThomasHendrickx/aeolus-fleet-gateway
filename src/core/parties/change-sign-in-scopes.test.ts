@@ -33,6 +33,25 @@ describe("a person with fleet:manage changes the scopes kept on the server's pag
     await expect(parties.find(FLEET_ID, 'google-calendar')).resolves.toMatchObject({ credential: { client: { scope: `${CALENDAR_READ} openid email` } } });
   });
 
+  it('refuses, changing nothing, when the party was replaced under the same name after it was read', async () => {
+    const replacing = createChangeSignInScopes({
+      parties: {
+        find: async (fleetId, name) => {
+          const read = await parties.find(fleetId, name);
+          await parties.remove(fleetId, name);
+          await parties.save(anAttioParty({ name: 'google-calendar', requestId: 'another-request', credential: { kind: 'personSignIn', client: { ...GOOGLE_CLIENT, clientId: 'another-client' } } }));
+          return read;
+        },
+        keepSignInScope: (party, change) => parties.keepSignInScope(party, change),
+      },
+    });
+
+    const changed = await replacing({ fleetId: FLEET_ID, name: 'google-calendar', keptScopes: [CALENDAR_EVENTS] });
+
+    expect(changed).toMatchObject({ isOk: false, error: { kind: 'CONFLICT' } });
+    await expect(parties.find(FLEET_ID, 'google-calendar')).resolves.toMatchObject({ requestId: 'another-request', credential: { client: { scope: `${CALENDAR_READ} openid email` } } });
+  });
+
   it('refuses a party the fleet does not have', async () => {
     await expect(changing({ fleetId: FLEET_ID, name: 'nobody', keptScopes: [] })).resolves.toMatchObject({ isOk: false, error: { kind: 'NO_SUCH_PARTY' } });
   });

@@ -109,10 +109,25 @@ describe("the gateway's parties and their vault in Postgres", () => {
     await store.save(aParty({ fleetId: SWITCHED_FLEET, name: 'scoped', credential: { kind: 'personSignIn', client } }));
     await store.save(aParty({ fleetId: OTHER_FLEET, name: 'scoped', credential: { kind: 'personSignIn', client } }));
 
-    await store.keepSignInScope({ fleetId: SWITCHED_FLEET, name: 'scoped' }, 'mcp offline_access');
+    const isKept = await store.keepSignInScope({ fleetId: SWITCHED_FLEET, name: 'scoped' }, { requestId: 'a-1', clientId: client.clientId, scope: 'mcp offline_access' });
 
+    expect(isKept).toBe(true);
     await expect(store.find(SWITCHED_FLEET, 'scoped')).resolves.toMatchObject({ credential: { kind: 'personSignIn', client: { ...client, scope: 'mcp offline_access' } } });
     await expect(store.find(OTHER_FLEET, 'scoped')).resolves.toMatchObject({ credential: { client: { scope: 'mcp records offline_access' } } });
+  });
+
+  it("keeps no scope on a party replaced under the same name, by another request or client than the one read", async () => {
+    const store = createPrismaPartyStore(prisma);
+    const client: SignInClient = { ...ATTIO_CLIENT, offeredScopes: ['mcp', 'records'], scope: 'mcp records' };
+    await store.save(aParty({ fleetId: SWITCHED_FLEET, name: 'replaced', requestId: 'second', credential: { kind: 'personSignIn', client } }));
+
+    const kept = [
+      await store.keepSignInScope({ fleetId: SWITCHED_FLEET, name: 'replaced' }, { requestId: 'first', clientId: client.clientId, scope: 'mcp' }),
+      await store.keepSignInScope({ fleetId: SWITCHED_FLEET, name: 'replaced' }, { requestId: 'second', clientId: 'another-client', scope: 'mcp' }),
+    ];
+
+    expect(kept).toEqual([false, false]);
+    await expect(store.find(SWITCHED_FLEET, 'replaced')).resolves.toMatchObject({ credential: { client: { scope: 'mcp records' } } });
   });
 
   it('switches one tool of a server with no switches kept, keeping every other tool listed on', async () => {

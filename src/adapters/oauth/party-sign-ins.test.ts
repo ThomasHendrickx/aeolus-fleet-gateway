@@ -57,9 +57,10 @@ describe('the authorize address', () => {
     expect({ accessType: url.searchParams.get('access_type'), prompt: url.searchParams.get('prompt') }).toEqual({ accessType: 'offline', prompt: 'consent' });
   });
 
-  it('asks neither otherwise', () => {
-    const url = new URL(createPartySignIns().authorizeUrl(ATTIO_CLIENT, { ...asked, isOfflineAccessAsked: false }));
+  it('asks neither otherwise, even where the authorization endpoint already names them, keeping its other parameters', () => {
+    const client = { ...ATTIO_CLIENT, authorizationEndpoint: 'https://app.attio.com/oidc/authorize?tenant=acme&access_type=offline&prompt=consent' };
+    const url = new URL(createPartySignIns().authorizeUrl(client, { ...asked, isOfflineAccessAsked: false }));
 
-    expect({ accessType: url.searchParams.get('access_type'), prompt: url.searchParams.get('prompt') }).toEqual({ accessType: null, prompt: null });
+    expect({ accessType: url.searchParams.get('access_type'), prompt: url.searchParams.get('prompt'), tenant: url.searchParams.get('tenant') }).toEqual({ accessType: null, prompt: null, tenant: 'acme' });
   });
 });

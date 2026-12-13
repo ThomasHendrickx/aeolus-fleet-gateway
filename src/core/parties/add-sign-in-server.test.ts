@@ -222,12 +222,13 @@ describe('the scopes the person adding the server keeps (decision 0067, oauth-fi
     });
   });
 
-  it('registers an automatic client for the scopes kept', async () => {
+  it("registers an automatic client for the server's whole list, so a scope kept later can be asked, and asks only the scopes kept", async () => {
     const attio = fakeAuthorizationServers(ok(ATTIO_SIGN_IN));
 
     await adding(attio.servers)(anAddition({ keptScopes: ['mcp', 'offline_access'] }));
 
-    expect(attio.registered[0]?.scope).toBe('mcp offline_access');
+    expect(attio.registered[0]?.scope).toBe('mcp offline_access openid');
+    await expect(parties.find(FLEET_ID, 'attio')).resolves.toMatchObject({ credential: { client: { scope: 'mcp offline_access' } } });
   });
 
   it("refuses a scope outside the server's list, keeping nothing", async () => {

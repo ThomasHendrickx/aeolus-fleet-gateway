@@ -301,3 +301,21 @@ describe('what the sign-in asks for, on the sign-in step (after-sign-in, Q4)', (
     expect(actions.map((tag) => tag.includes('max-sm:h-(--size-control-touch)') && tag.includes('max-sm:flex-1'))).toEqual([true, true]);
   });
 });
+
+describe('offline access said where the server names no scopes (Q4)', () => {
+  const offer = { ...GOOGLE_OFFER, scopes: [] };
+
+  it('says on the client step that Google is asked for offline access', () => {
+    expect(textOf(clientStep({ offer }))).toContain('Lasting sign-in: the gateway also asks Google for offline access, so a sign-in refreshes past the first hour.');
+  });
+
+  it('sums up offline access on the owner step', () => {
+    expect(textOf(ownerStep({ offer }))).toContain(`OAuth client Supplied: ${GOOGLE_CLIENT_ID} Asks for offline access`);
+  });
+
+  it('says nothing of it for a server not asked', () => {
+    const notAsked = { ...HOME_ASSISTANT_OFFER };
+
+    expect([textOf(clientStep({ offer: notAsked })), textOf(ownerStep({ offer: notAsked }))].some((text) => text.includes('offline access') || text.includes('Asks for'))).toBe(false);
+  });
+});
