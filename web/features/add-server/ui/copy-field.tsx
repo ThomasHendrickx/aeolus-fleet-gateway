@@ -12,7 +12,10 @@ type CopyState = 'idle' | 'copied' | 'failed';
 export function CopyField({ value, testId }: { value: string; testId: string }) {
   const [state, setState] = useState<CopyState>('idle');
   const copy = () => {
-    navigator.clipboard.writeText(value).then(
+    // Inside the promise, so a browser without the Clipboard API (a non-local HTTP origin) fails as a refusal does, visibly.
+    Promise.resolve()
+      .then(() => navigator.clipboard.writeText(value))
+      .then(
       () => { setState('copied'); },
       () => { setState('failed'); },
     );
