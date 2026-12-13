@@ -121,7 +121,7 @@ Each is one decision, sent to Thomas through orchestrator-1 on 13 Dec with its c
 | Q3 | Which outside scopes each person is asked for | **Decided 13 Dec (option 1).** The person adding the server unticks scopes from the server's list; stored on the party, changeable on its page. Amends 0067 |
 | Q4 | How a lasting sign-in (refresh token) is asked for | **Decided 13 Dec (option 1).** For the issuer `https://accounts.google.com` only, the authorize request adds `access_type=offline` and `prompt=consent` |
 | Q5 | How the outside account is named for Google | **Decided 13 Dec (option 1).** When RFC 8414 metadata lists no scopes, read the issuer's OpenID metadata and add `openid` (and `email`) when it lists them |
-| Q6 | The issuer check against a trailing slash | Equal up to a lone trailing slash on a URL with no path; every other difference still refuses |
+| Q6 | The issuer check against a trailing slash | **Decided 13 Dec (option 1).** Equal up to a lone trailing slash on a URL with no path; every other difference still refuses |
 | Q7 | When automatic registration is not offered | Next on the address step reads discovery first; the client choice then shows what the server offers, suggests the fitting choice, and picks nothing for the person (0074) |
 | Q8 | When the provider refuses the sign-in | The server's page names the provider's error and, for known codes, the fix; the server stays added and its client can be changed |
 | Q9 | When the refresh token is revoked or the client stops working | `invalid_grant` per person as 0067, with the reason shown; `invalid_client` ends no grant and shows the server's client as broken to its managers until the client is changed; the form warns about Google's 7 day Testing limit |
