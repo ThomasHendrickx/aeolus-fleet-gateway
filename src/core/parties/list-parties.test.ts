@@ -71,7 +71,7 @@ describe("an actor reads its fleet's outside parties", () => {
     const fleet = reads();
 
     await expect(listParties(fleet)).resolves.toEqual([
-      { name: 'crm', kind: 'mcpServer', url: 'https://crm.example.com/mcp', credentialKind: 'bearer', concurrencyLimit: 4, state: 'crewed', proxyShipId: PROXY_SHIP_ID, proxyShipName: 'crm', ownerShipId: OWNER_SHIP_ID, ownerName: 'charlotte', scopes: ['messages:send', 'messages:receive', 'fleet:read'] },
+      { name: 'crm', kind: 'mcpServer', url: 'https://crm.example.com/mcp', credentialKind: 'bearer', concurrencyLimit: 4, signInScopes: null, state: 'crewed', proxyShipId: PROXY_SHIP_ID, proxyShipName: 'crm', ownerShipId: OWNER_SHIP_ID, ownerName: 'charlotte', scopes: ['messages:send', 'messages:receive', 'fleet:read'] },
     ]);
     expect(fleet.readers).toEqual([SHIP_CREDENTIAL]);
   });
