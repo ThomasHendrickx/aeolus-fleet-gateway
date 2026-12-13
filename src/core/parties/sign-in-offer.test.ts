@@ -13,6 +13,7 @@ describe('what a sign-in offers (Q7)', () => {
     expect(signInOfferOf(ATTIO_SIGN_IN)).toEqual({
       issuer: 'https://app.attio.com',
       isAutomaticOffered: true,
+      hasRegistrationEndpoint: true,
       suppliedMethods: ['none', 'client_secret_post', 'client_secret_basic'],
       isUrlOffered: true,
       isUrlDocumentOffered: false,
@@ -24,6 +25,7 @@ describe('what a sign-in offers (Q7)', () => {
     expect(signInOfferOf(GOOGLE_CALENDAR_SIGN_IN)).toEqual({
       issuer: 'https://accounts.google.com',
       isAutomaticOffered: false,
+      hasRegistrationEndpoint: false,
       suppliedMethods: ['client_secret_post', 'client_secret_basic'],
       isUrlOffered: false,
       isUrlDocumentOffered: false,
@@ -40,7 +42,7 @@ describe('what a sign-in offers (Q7)', () => {
   });
 
   it('does not offer automatic registration when the server cannot register a form secret client', () => {
-    expect(signInOfferOf({ ...ATTIO_SIGN_IN, tokenEndpointAuthMethods: ['none', 'client_secret_basic'] })).toMatchObject({ isAutomaticOffered: false, fits: 'fixed' });
+    expect(signInOfferOf({ ...ATTIO_SIGN_IN, tokenEndpointAuthMethods: ['none', 'client_secret_basic'] })).toMatchObject({ isAutomaticOffered: false, hasRegistrationEndpoint: true, fits: 'fixed' });
   });
 });
 

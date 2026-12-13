@@ -16,8 +16,8 @@ const HOME_ASSISTANT_URL = 'https://home.example.org/api/mcp';
 const CALLBACK = 'https://gateway.example.org/outside-parties/sign-in/done';
 const GOOGLE_CLIENT_ID = '1234567890-abc.apps.googleusercontent.com';
 const SIGN_IN_FIELDS = { url: GOOGLE_URL, credentialKind: 'personSignIn' };
-const GOOGLE_OFFER: SignInOffer = { issuer: 'https://accounts.google.com', isAutomaticOffered: false, suppliedMethods: ['client_secret_post', 'client_secret_basic'], isUrlOffered: false, isUrlDocumentOffered: false, fits: 'fixed' };
-const HOME_ASSISTANT_OFFER: SignInOffer = { issuer: 'https://home.example.org', isAutomaticOffered: false, suppliedMethods: ['none'], isUrlOffered: true, isUrlDocumentOffered: false, fits: 'url' };
+const GOOGLE_OFFER: SignInOffer = { issuer: 'https://accounts.google.com', isAutomaticOffered: false, hasRegistrationEndpoint: false, suppliedMethods: ['client_secret_post', 'client_secret_basic'], isUrlOffered: false, isUrlDocumentOffered: false, fits: 'fixed' };
+const HOME_ASSISTANT_OFFER: SignInOffer = { issuer: 'https://home.example.org', isAutomaticOffered: false, hasRegistrationEndpoint: false, suppliedMethods: ['none'], isUrlOffered: true, isUrlDocumentOffered: false, fits: 'url' };
 const SUPPLIED_FIELDS = { ...SIGN_IN_FIELDS, signInClientSource: 'fixed', signInClientId: GOOGLE_CLIENT_ID, signInClientAuthMethod: 'client_secret_post', signInClientSecret: 'a-secret' };
 const OWNER: Extract<AddServerState, { step: 'owner' }> = {
   step: 'owner',
@@ -108,6 +108,10 @@ describe("the client step: what the server's sign-in offers (after-client, Q7)",
       { source: 'url', isNamed: true, isDisabled: false, isChecked: false },
     ]);
     expect(markup).not.toContain('name="signInClientId"');
+  });
+
+  it('says automatic registration is not offered because the server cannot register a form secret client, where it has a registration endpoint', () => {
+    expect(textOf(clientStep({ offer: { ...GOOGLE_OFFER, hasRegistrationEndpoint: true } }))).toContain('Automatic registration Not offered by this server: it cannot register a client with a form secret.');
   });
 
   it('suggests the gateway URL for Home Assistant', () => {

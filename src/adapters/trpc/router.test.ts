@@ -2349,7 +2349,7 @@ describe('a person looks up one reachable ship for a conversation header (#390)'
 
 describe("a person adding a server reads its sign-in through the gateway's API (oauth-fixed-clients Q7)", () => {
   const GOOGLE_URL = 'https://calendarmcp.googleapis.com/mcp/v1';
-  const OFFER = { issuer: 'https://accounts.google.com', isAutomaticOffered: false, suppliedMethods: ['client_secret_post' as const, 'client_secret_basic' as const], isUrlOffered: false, isUrlDocumentOffered: false, fits: 'fixed' as const };
+  const OFFER = { issuer: 'https://accounts.google.com', isAutomaticOffered: false, hasRegistrationEndpoint: false, suppliedMethods: ['client_secret_post' as const, 'client_secret_basic' as const], isUrlOffered: false, isUrlDocumentOffered: false, fits: 'fixed' as const };
 
   it('answers what the sign-in offers and why a chosen client does not fit, passing the choice on', async () => {
     const { context } = aContext(ARGO_COOKIE);
