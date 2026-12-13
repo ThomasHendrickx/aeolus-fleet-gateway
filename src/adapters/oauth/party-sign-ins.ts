@@ -122,6 +122,12 @@ export function createPartySignIns(): PartySignIns {
       })) {
         url.searchParams.set(name, value);
       }
+      // Only Google is asked for offline access, even where another endpoint's own address names it (oauth-fixed-clients Q4).
+      if (!isOfflineAccessAsked) {
+        for (const name of Object.keys(OFFLINE_ACCESS)) {
+          url.searchParams.delete(name);
+        }
+      }
       return url.toString();
     },
 
