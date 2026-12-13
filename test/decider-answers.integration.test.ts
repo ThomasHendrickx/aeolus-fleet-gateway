@@ -115,18 +115,24 @@ describe('a Decider with only the "Talk with the fleet" rights (A10, gateway#404
   });
 });
 
+/** The Decider's own chat, connected to the gateway over MCP once they signed in through the account service. */
+async function deciderChat(): Promise<Client> {
+  service.answer(deciderClaims());
+  const client = aClientProvider(await aRegisteredClient({ fleet, address, cookie: fleetCookie, databaseUrl: '', pagasae: service }, false)); // privacy-guard: allow private-repo
+  const serverUrl = `${address}/mcp`;
+  await auth(client.provider, { serverUrl });
+  const back = new URL(z.string().parse((await aBrowser().follow(pickedAt(z.instanceof(URL).parse(client.sentTo()), 'account'), CALLBACK)).headers.get('location')));
+  const iss = back.searchParams.get('iss');
+  await auth(client.provider, { serverUrl, authorizationCode: z.string().parse(back.searchParams.get('code')), ...(iss === null ? {} : { iss }) });
+  const mcp = new Client({ name: 'claude.ai', version: '1' });
+  await mcp.connect(new StreamableHTTPClientTransport(new URL(serverUrl), { authProvider: client.provider }));
+  return mcp;
+}
+
 describe('a Decider answering from their own chat through the gateway connector (A11)', () => {
   it('opens the same question over MCP, answers it, and the writer receives the answer in reply', async () => {
     const asked = await writerAsks();
-    service.answer(deciderClaims());
-    const client = aClientProvider(await aRegisteredClient({ fleet, address, cookie: fleetCookie, databaseUrl: '', pagasae: service }, false)); // privacy-guard: allow private-repo
-    const serverUrl = `${address}/mcp`;
-    await auth(client.provider, { serverUrl });
-    const back = new URL(z.string().parse((await aBrowser().follow(pickedAt(z.instanceof(URL).parse(client.sentTo()), 'account'), CALLBACK)).headers.get('location')));
-    const iss = back.searchParams.get('iss');
-    await auth(client.provider, { serverUrl, authorizationCode: z.string().parse(back.searchParams.get('code')), ...(iss === null ? {} : { iss }) });
-    const mcp = new Client({ name: 'claude.ai', version: '1' });
-    await mcp.connect(new StreamableHTTPClientTransport(new URL(serverUrl), { authProvider: client.provider }));
+    const mcp = await deciderChat();
     const deliveryId = z.string().parse((/dlv_[0-9a-z]+/.exec(JSON.stringify(await mcp.callTool({ name: 'aeolus_inbox', arguments: {} }))))?.[0]);
 
     const opened = await mcp.callTool({ name: 'aeolus_open', arguments: { deliveryId } });
@@ -138,5 +144,27 @@ describe('a Decider answering from their own chat through the gateway connector 
       isAnswerRefused: false,
       received: [{ senderShipId: deciderShipId, inReplyTo: asked, contentType: ANSWER_TYPE, payload: JSON.stringify({ questionId: QUESTION.id, option: 1 }) }],
     });
+  });
+});
+
+describe('a question its asker withdrew once the Decider opened it in their chat (gateway#460, #461)', () => {
+  /** The writer withdraws its question, as the builder's agent does with `withdraw`. */
+  async function writerWithdraws(): Promise<void> {
+    const withdrawn = await fetch(`${fleet.url}/api/v1/ship/withdraw`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${writer}` }, body: JSON.stringify({ selector: { kind: 'ship', shipId: deciderShipId }, target: { kind: 'question', questionId: QUESTION.id }, model: 'test-writer', idempotencyKey: `withdraw-${QUESTION.id}` }) });
+    expect(withdrawn.status, await withdrawn.clone().text()).toBe(200);
+  }
+
+  it('leaves aeolus_inbox with nothing waiting or opened, and lists no withdrawal of its own', async () => {
+    await writerAsks();
+    const mcp = await deciderChat();
+    const deliveryId = z.string().parse((/dlv_[0-9a-z]+/.exec(JSON.stringify(await mcp.callTool({ name: 'aeolus_inbox', arguments: {} }))))?.[0]);
+    await mcp.callTool({ name: 'aeolus_open', arguments: { deliveryId } });
+    await writerWithdraws();
+
+    const inbox = await mcp.callTool({ name: 'aeolus_inbox', arguments: {} });
+    await mcp.close();
+    const read = z.object({ content: z.array(z.object({ text: z.string() })).nonempty() }).parse(inbox).content[0].text;
+
+    expect(read).toBe('Nothing waits for you.\nOpened and not answered or done yet: none.');
   });
 });
