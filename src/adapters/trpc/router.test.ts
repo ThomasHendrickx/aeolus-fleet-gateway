@@ -344,6 +344,7 @@ function aContext(cookie: string | undefined, crewToken?: string): {
       return Promise.resolve(ok({ name: input.name, kind: 'mcpServer' as const, url: input.url, credentialKind: input.credential.kind, ownerShipId: input.ownerShipId, concurrencyLimit: input.concurrencyLimit, state: 'crewed' as const, proxyShipId: null }));
     },
     addSignInServer: unused,
+    readSignIn: unused,
     partySignIn: { redirectUri: 'https://gateway.example/outside-parties/sign-in/done', start: unused, readOwn: unused, removeOwn: unused, list: unused, remove: unused },
     crewParty: ({ name }) =>
       Promise.resolve(
@@ -2342,5 +2343,40 @@ describe('a person looks up one reachable ship for a conversation header (#390)'
     // Then validation refuses it before any core call.
     expect(response.status).toBe(400);
     expect(received).toEqual([]);
+  });
+});
+
+
+describe("a person adding a server reads its sign-in through the gateway's API (oauth-fixed-clients Q7)", () => {
+  const GOOGLE_URL = 'https://calendarmcp.googleapis.com/mcp/v1';
+  const OFFER = { issuer: 'https://accounts.google.com', isAutomaticOffered: false, suppliedMethods: ['client_secret_post' as const, 'client_secret_basic' as const], isUrlOffered: false, isUrlDocumentOffered: false, fits: 'fixed' as const };
+
+  it('answers what the sign-in offers and why a chosen client does not fit, passing the choice on', async () => {
+    const { context } = aContext(ARGO_COOKIE);
+    const reads: unknown[] = [];
+    context.readSignIn = (input) => {
+      reads.push(input);
+      return Promise.resolve(ok({ offer: OFFER, clientRefusal: { kind: 'methodNotStated' as const, stated: ['client_secret_post' as const, 'client_secret_basic' as const] } }));
+    };
+    const client = { source: 'fixed' as const, clientId: '1234567890-abc.apps.googleusercontent.com', clientSecret: null, tokenEndpointAuthMethod: 'none' as const };
+
+    await expect(gatewayRouter.createCaller(context).parties.readSignIn({ url: GOOGLE_URL, client })).resolves.toEqual({ offer: OFFER, clientRefusal: { kind: 'methodNotStated', stated: ['client_secret_post', 'client_secret_basic'] } });
+    expect(reads).toEqual([{ fleetId: FLEET, url: GOOGLE_URL, client }]);
+  });
+
+  it.each([
+    ['NO_AUTHORIZATION_SERVER', 'NOT_FOUND'],
+    ['SERVER_UNREACHABLE', 'BAD_GATEWAY'],
+    ['SIGN_IN_CHECK_FAILED', 'BAD_REQUEST'],
+    ['OUTSIDE_PARTIES_OFF', 'PRECONDITION_FAILED'],
+  ] as const)('answers %s as %s', async (kind, code) => {
+    const { context } = aContext(ARGO_COOKIE);
+    context.readSignIn = () => Promise.resolve(err({ kind, message: 'Refused' }));
+
+    await expect(gatewayRouter.createCaller(context).parties.readSignIn({ url: GOOGLE_URL })).rejects.toMatchObject({ code, message: 'Refused' });
+  });
+
+  it('refuses an actor without fleet:manage', async () => {
+    await expect(gatewayRouter.createCaller(aContext(VIEWER_COOKIE).context).parties.readSignIn({ url: GOOGLE_URL })).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 });
