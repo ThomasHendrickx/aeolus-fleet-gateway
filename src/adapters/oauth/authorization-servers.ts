@@ -7,9 +7,10 @@
  * issuer must be the one named; and registers a client by dynamic
  * registration (RFC 7591). The core decides what the answers allow.
  */
-import { discoverAuthorizationServerMetadata, discoverOAuthProtectedResourceMetadata, extractWWWAuthenticateParams, IssuerMismatchError, type FetchLike } from '@modelcontextprotocol/client';
+import { discoverAuthorizationServerMetadata, discoverOAuthProtectedResourceMetadata, extractWWWAuthenticateParams, type FetchLike } from '@modelcontextprotocol/client';
 import { z } from 'zod';
 
+import { isNamedIssuer } from '../../core/parties/named-issuer.js';
 import type { AuthorizationServers, DiscoveredSignIn } from '../../core/parties/ports.js';
 import { err, ok } from '../../core/shared/result.js';
 
@@ -28,6 +29,8 @@ const registeredSchema = z.object({
   registration_client_uri: z.string().optional(),
   registration_access_token: z.string().optional(),
 });
+/** The part of an issuer's OpenID metadata the gateway reads when its RFC 8414 metadata lists no scopes (Q5). */
+const openIdScopesSchema = z.object({ scopes_supported: z.array(z.string()).default([]) });
 const registrationErrorSchema = z.object({ error: z.string(), error_description: z.string().optional() });
 
 const timedFetch: FetchLike = (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(ANSWER_WAIT_MS) });
@@ -40,6 +43,21 @@ function reasonOf(error: unknown): string {
 }
 
 /** What the server's 401 names, if it answers one: where its protected resource metadata is, and the scope it asks. */
+/** The scopes the issuer's OpenID metadata lists; none when it has no OpenID metadata or it does not answer. */
+async function openIdScopesOf(issuer: string): Promise<string[]> {
+  try {
+    const response = await timedFetch(new URL('/.well-known/openid-configuration', issuer).href, { headers: { accept: 'application/json' } });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return [];
+    }
+    const parsed = openIdScopesSchema.safeParse(await response.json());
+    return parsed.success ? parsed.data.scopes_supported : [];
+  } catch {
+    return [];
+  }
+}
+
 async function challengeOf(serverUrl: string): Promise<{ resourceMetadataUrl?: URL; scope?: string }> {
   const response = await timedFetch(serverUrl, {
     method: 'POST',
@@ -75,13 +93,18 @@ export function createAuthorizationServers(): AuthorizationServers {
       }
       let serverMetadata: Awaited<ReturnType<typeof discoverAuthorizationServerMetadata>>;
       try {
-        serverMetadata = await discoverAuthorizationServerMetadata(named, { fetchFn: timedFetch });
+        // The issuer is checked below, by the gateway's own rule (Q6).
+        serverMetadata = await discoverAuthorizationServerMetadata(named, { fetchFn: timedFetch, skipIssuerValidation: true });
       } catch (error) {
-        return error instanceof IssuerMismatchError || error instanceof z.ZodError || error instanceof SyntaxError ? err({ kind: 'noServerMetadata', reason: reasonOf(error) }) : err({ kind: 'unreachable', reason: reasonOf(error) });
+        return error instanceof z.ZodError || error instanceof SyntaxError ? err({ kind: 'noServerMetadata', reason: reasonOf(error) }) : err({ kind: 'unreachable', reason: reasonOf(error) });
       }
       if (serverMetadata === undefined) {
         return err({ kind: 'noServerMetadata', reason: `${named} has no authorization server metadata` });
       }
+      if (!isNamedIssuer(named, serverMetadata.issuer)) {
+        return err({ kind: 'noServerMetadata', reason: `its metadata states the issuer ${serverMetadata.issuer}, not ${named}` });
+      }
+      const serverScopes = serverMetadata.scopes_supported ?? [];
       const discovered: DiscoveredSignIn = {
         resource: resourceMetadata.resource,
         challengeScope: challenge.scope ?? null,
@@ -96,7 +119,8 @@ export function createAuthorizationServers(): AuthorizationServers {
         revocationEndpointAuthMethods: 'revocation_endpoint_auth_methods_supported' in serverMetadata ? (serverMetadata.revocation_endpoint_auth_methods_supported ?? ['client_secret_basic']) : ['client_secret_basic'],
         isClientIdMetadataDocumentSupported: serverMetadata.client_id_metadata_document_supported === true,
         codeChallengeMethods: serverMetadata.code_challenge_methods_supported ?? [],
-        serverScopes: serverMetadata.scopes_supported ?? [],
+        serverScopes,
+        openIdScopes: serverScopes.length === 0 ? await openIdScopesOf(serverMetadata.issuer) : [],
       };
       return ok(discovered);
     },

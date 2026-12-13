@@ -114,6 +114,8 @@ export interface DiscoveredSignIn {
   readonly codeChallengeMethods: readonly string[];
   /** The scopes the authorization server lists. */
   readonly serverScopes: readonly string[];
+  /** The scopes the issuer's OpenID metadata lists, read only when the authorization server lists none (Q5). */
+  readonly openIdScopes: readonly string[];
 }
 
 /**

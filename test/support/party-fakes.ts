@@ -227,6 +227,7 @@ export const ATTIO_SIGN_IN: DiscoveredSignIn = {
   isIssuerInResponse: false,
   codeChallengeMethods: ['S256'],
   serverScopes: ['mcp', 'offline_access', 'openid'],
+  openIdScopes: [],
 };
 
 /** An authorization server double: answers the sign-in it is given, and registers a new client each time, counting them. */
