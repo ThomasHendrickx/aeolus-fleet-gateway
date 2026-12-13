@@ -46,6 +46,7 @@ export const ATTIO_CLIENT: SignInClient = {
   registrationAccessToken: null,
   resource: 'https://mcp.attio.com/mcp',
   scope: 'mcp offline_access openid',
+  offeredScopes: ['mcp', 'offline_access', 'openid'],
 };
 
 /** Attio added as a party where each person signs in, its proxy ship crewed. */

@@ -53,6 +53,8 @@ export interface SignInClient {
   readonly resource: string;
   /** The outside scopes each person's sign-in asks for. */
   readonly scope: string;
+  /** The server's list of scopes the person adding it kept the scope's from, to change them from on its page (decision 0067, oauth-fixed-clients Q3). */
+  readonly offeredScopes: readonly string[];
 }
 
 /**

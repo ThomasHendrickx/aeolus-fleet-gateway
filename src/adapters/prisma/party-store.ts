@@ -32,6 +32,7 @@ const signInClientSchema: z.ZodType<SignInClient> = z.object({
   registrationAccessToken: z.string().nullable(),
   resource: z.string(),
   scope: z.string(),
+  offeredScopes: z.array(z.string()),
 });
 
 /** An outside MCP server's credential as the vault keeps it, read back: one of the gateway's own, or the party's sign-in client (decision 0067). */

@@ -10,9 +10,7 @@ import type { AuthorizationServers, ClientSecretDrafts, DiscoveredSignIn, PartyS
 import { discoverSignIn } from './discover-sign-in.js';
 import type { ShownParty } from './shown-party.js';
 import { checkClientChoice, type ClientChoiceRefusal } from './sign-in-offer.js';
-
-/** The scopes a sign-in adds when the authorization server lists them: a refresh token, and the outside account's subject (Q8, Q13). */
-const ADDED_SCOPES = ['offline_access', 'openid'];
+import { keptScopeOf, signInScopesOf } from './sign-in-scopes.js';
 
 export type AddSignInServerRefusal =
   | ApprovePartyRefusal
@@ -31,23 +29,8 @@ export type SignInClientChoice =
       readonly tokenEndpointAuthMethod: TokenEndpointAuthMethod;
     };
 
-export type AddSignInServer = (input: Omit<Parameters<ApproveParty>[0], 'credential'> & { readonly client?: SignInClientChoice }) => Promise<Result<ShownParty, AddSignInServerRefusal>>;
-
-/** The scopes a sign-in adds when only the issuer's OpenID metadata lists them, so the outside account is named, as Google's (oauth-fixed-clients Q5). */
-const ADDED_OPEN_ID_SCOPES = ['openid', 'email'];
-
-/**
- * The outside scopes each person's sign-in asks for (Q8): the 401's, else
- * every scope the server lists, with offline_access and openid when the
- * authorization server lists them; when it lists none, openid and email
- * when the issuer's OpenID metadata lists them (oauth-fixed-clients Q5).
- */
-function scopeOf(discovered: DiscoveredSignIn): string {
-  const asked = discovered.challengeScope === null ? [...discovered.resourceScopes] : discovered.challengeScope.split(' ');
-  const [listed, addable] = discovered.serverScopes.length === 0 ? [discovered.openIdScopes, ADDED_OPEN_ID_SCOPES] : [discovered.serverScopes, ADDED_SCOPES];
-  const added = addable.filter((scope) => listed.includes(scope) && !asked.includes(scope));
-  return [...asked, ...added].join(' ');
-}
+/** The client chosen, and the scopes kept from the server's list; every scope listed when none were kept by choice (oauth-fixed-clients Q3). */
+export type AddSignInServer = (input: Omit<Parameters<ApproveParty>[0], 'credential'> & { readonly client?: SignInClientChoice; readonly keptScopes?: readonly string[] }) => Promise<Result<ShownParty, AddSignInServerRefusal>>;
 
 /** What a refused registration names next: the choices that need none, never switched to by themselves (section 6, U4; decision 0074). */
 const OTHER_CHOICES = 'Go back to the client and choose a supplied client or a gateway URL.';
@@ -136,6 +119,13 @@ export function createAddSignInServer(deps: {
       return discovered;
     }
     const signIn = discovered.value;
+    const scopes = signInScopesOf(signIn);
+    const kept = keptScopeOf(scopes, input.keptScopes);
+    if (!kept.isOk) {
+      return refuse('SIGN_IN_CHECK_FAILED', `The server does not list the scope ${kept.error.scope}: only scopes from its list are asked for`);
+    }
+    const scope = kept.value;
+    const offeredScopes = scopes.offered;
     const drafted = await draftedChoiceOf(input.client ?? { source: 'automatic' }, { fleetId, url });
     if (!drafted.isOk) {
       return drafted;
@@ -162,7 +152,8 @@ export function createAddSignInServer(deps: {
         registrationClientUri: null,
         registrationAccessToken: null,
         resource: signIn.resource,
-        scope: scopeOf(signIn),
+        scope,
+        offeredScopes,
       };
       return approve({ ...input, credential: { kind: 'personSignIn', client } });
     }
@@ -180,7 +171,8 @@ export function createAddSignInServer(deps: {
         registrationClientUri: null,
         registrationAccessToken: null,
         resource: signIn.resource,
-        scope: scopeOf(signIn),
+        scope,
+        offeredScopes,
       };
       const approved = await approve({ ...input, credential: { kind: 'personSignIn', client } });
       // The draft ends once the server is added; a refusal keeps it, so the person can try again.
@@ -192,7 +184,6 @@ export function createAddSignInServer(deps: {
     if (signIn.registrationEndpoint === null) {
       return refusalOf(signIn, { kind: 'noDynamicRegistration' });
     }
-    const scope = scopeOf(signIn);
     const registered = await deps.servers.register(signIn.registrationEndpoint, { clientName: `Aeolus: ${name}`, redirectUri: deps.redirectUri, scope });
     if (!registered.isOk) {
       return refuse('REGISTRATION_REFUSED', `The authorization server ${signIn.issuer} refused the registration: ${registered.error.reason}. ${OTHER_CHOICES}`);
@@ -213,6 +204,7 @@ export function createAddSignInServer(deps: {
       ...registered.value,
       resource: signIn.resource,
       scope,
+      offeredScopes,
     };
     return approve({ ...input, credential: { kind: 'personSignIn', client } });
   };
