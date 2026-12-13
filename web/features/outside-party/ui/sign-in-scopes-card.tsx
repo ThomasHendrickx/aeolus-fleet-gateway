@@ -9,7 +9,8 @@ import { SignInScopesField } from '../../forms/ui/sign-in-scopes-field';
 import { SubmitButton } from '../../forms/ui/submit-button';
 import { signInProviderOf } from '../../forms/sign-in-provider';
 import { outsideScopeListOf } from '../../forms/outside-scopes';
-import { changeSignInScopes, KEPT_SCOPES_FIELD } from '../actions';
+import { changeSignInScopes } from '../actions';
+import { KEPT_SCOPES_FIELD } from '../kept-scopes-message';
 
 /** The scopes each person's sign-in asks for, as the server's page reads them. */
 export interface PageSignInScopes {

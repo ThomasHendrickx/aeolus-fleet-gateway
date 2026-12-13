@@ -15,7 +15,7 @@ import { inFleet } from '../../lib/gateway-api/page-account';
 import { refusalCodeOf, refusalMessageOf, requestApi } from '../../lib/gateway-api/page-api';
 import { FLEET_FIELD, fieldOf, fieldsOf, type FormState } from '../forms/form-state';
 import { OUTSIDE_PARTIES_PATH, partyPath } from '../outside-parties/paths';
-import { keptScopesMessageOf } from './kept-scopes-message';
+import { KEPT_SCOPES_FIELD, keptScopesMessageOf } from './kept-scopes-message';
 import { changesOf } from './scope-changes';
 import { markedMessageOf } from './marked-message';
 import { REMOVED, SIGN_IN_PARAMETER } from './own-sign-in';
@@ -45,9 +45,6 @@ export async function changeParty(_previous: FormState, form: FormData): Promise
   }
   redirect(inFleet(partyPath(name), fleetId));
 }
-
-/** The field a sign-in server's page sends the scopes kept in, apart by spaces. */
-export const KEPT_SCOPES_FIELD = 'keptScopes';
 
 /** Changes which scopes of a sign-in server's list each person's next sign-in asks for (decision 0067, oauth-fixed-clients Q3). */
 export async function changeSignInScopes(_previous: FormState, form: FormData): Promise<FormState> {
