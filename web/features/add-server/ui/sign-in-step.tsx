@@ -21,7 +21,7 @@ export function SignInStep({ fleetId, name }: { fleetId: string; name: string })
   const [refused, signIn] = useActionState(signInToParty, IDLE);
   return (
     <>
-      <Steps names={SIGN_IN_STEPS} at={2} />
+      <Steps names={SIGN_IN_STEPS} at={3} />
       <form action={signIn} className={`${COMPACT_CARD} grid gap-3.5`} data-testid="add-server-sign-in">
         <Outcome state={{ kind: 'done', message: `${name} is added.` }} />
         <Outcome state={refused} />

@@ -16,9 +16,10 @@ import { Steps } from './steps';
 /**
  * The first step: the server's address and its credential, with the check's
  * refusal where it was refused. A server where each person signs in goes on
- * to its owner with Next, unchecked; any other is checked first.
+ * with Next, which reads its sign-in for the client step
+ * (oauth-fixed-clients Q7); any other is checked first.
  */
-export function AddressStep({ state, action, fleetId, redirectUri }: { state: { fields: Readonly<Record<string, string>>; refusal?: string | undefined }; action: (form: FormData) => void; fleetId: string; redirectUri?: string | undefined }) {
+export function AddressStep({ state, action, fleetId }: { state: { fields: Readonly<Record<string, string>>; refusal?: string | undefined; refusalDescription?: string | undefined }; action: (form: FormData) => void; fleetId: string }) {
   const fieldId = useId();
   const [kind, setKind] = useState(addedCredentialKindOf(state.fields.credentialKind ?? ''));
   const isSignIn = kind === SIGN_IN_CREDENTIAL.kind;
@@ -27,14 +28,14 @@ export function AddressStep({ state, action, fleetId, redirectUri }: { state: { 
       <Steps names={stepsOf(kind)} at={0} />
       <form action={action} className={`${COMPACT_CARD} grid gap-3.5`} data-testid="add-server-address">
         <input type="hidden" name={FLEET_FIELD} value={fleetId} />
-        <Refused refusal={state.refusal} />
+        <Refused refusal={state.refusal} description={state.refusalDescription} />
         <Label htmlFor={fieldId + '-0'} className={LABEL}>
           <span>Streamable HTTP address</span>
           <Input id={fieldId + '-0'} className={INPUT} type="url" name="url" defaultValue={state.fields.url ?? ''} placeholder="https://mcp.example.com/mcp" required />
         </Label>
-        <CredentialFields legend="The server's credential" fields={state.fields} noneHelp="The gateway sends no credential: for a server reached only on a private network." canEachPersonSignIn redirectUri={redirectUri} onKindChange={setKind} />
+        <CredentialFields legend="The server's credential" fields={state.fields} noneHelp="The gateway sends no credential: for a server reached only on a private network." canEachPersonSignIn onKindChange={setKind} />
         <div>
-          <SubmitButton pending={isSignIn ? 'Next…' : 'Checking the server…'} testId="add-server-check">
+          <SubmitButton pending={isSignIn ? 'Reading the sign-in…' : 'Checking the server…'} testId="add-server-check">
             {isSignIn ? 'Next' : 'Check the server'}
           </SubmitButton>
         </div>

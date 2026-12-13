@@ -33,6 +33,11 @@ function textOf(markup: string): string {
   return markup.replaceAll(/<script>.*?<\/script>/gs, '').replaceAll(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replaceAll(/\s+/g, ' ').trim();
 }
 
+/** The radio input of a client choice, as the browser gets it. */
+function radioOf(markup: string, source: string): string {
+  return [...markup.matchAll(/<input[^>]*type="radio"[^>]*>/g)].map(([tag]) => tag).find((tag) => tag.includes(`value="${source}"`)) ?? '';
+}
+
 function addressStep(fields: Record<string, string>, refusal?: { title: string; description?: string }): string {
   return renderToStaticMarkup(createElement(AddressStep, { state: { fields, ...(refusal === undefined ? {} : { refusal: refusal.title, refusalDescription: refusal.description }) }, action: ignored, fleetId: FLEET }));
 }
@@ -97,8 +102,11 @@ describe("the client step: what the server's sign-in offers (after-client, Q7)",
     const markup = clientStep();
 
     expect(textOf(markup)).toContain('OAuth client Automatic registration Not offered by this server: it has no registration endpoint. Supplied client Fits this server A client you create at the service, with its id and secret. Gateway URL The gateway makes a URL that is this server\'s client id. No secret.');
-    expect(markup).toMatch(/<input[^>]*type="radio"[^>]*name="signInClientSource"[^>]*value="automatic"[^>]*disabled=""/);
-    expect(markup).not.toMatch(/type="radio"[^>]*checked=""/);
+    expect(['automatic', 'fixed', 'url'].map((source) => ({ source, isNamed: radioOf(markup, source).includes('name="signInClientSource"'), isDisabled: radioOf(markup, source).includes('disabled=""'), isChecked: radioOf(markup, source).includes('checked=""') }))).toEqual([
+      { source: 'automatic', isNamed: true, isDisabled: true, isChecked: false },
+      { source: 'fixed', isNamed: true, isDisabled: false, isChecked: false },
+      { source: 'url', isNamed: true, isDisabled: false, isChecked: false },
+    ]);
     expect(markup).not.toContain('name="signInClientId"');
   });
 
@@ -110,7 +118,7 @@ describe("the client step: what the server's sign-in offers (after-client, Q7)",
     const markup = clientStep({ fields: { ...SIGN_IN_FIELDS, signInClientSource: 'fixed' } });
     const text = textOf(markup);
 
-    expect(markup).toMatch(/type="radio"[^>]*value="fixed"[^>]*checked=""/);
+    expect(radioOf(markup, 'fixed')).toContain('checked=""');
     expect(text).toContain(`1. In Google Cloud, create an OAuth client of type Web application and add this exact URL as an authorized redirect URI: ${CALLBACK} Copy`);
     expect(text).toContain('2. Enter what Google shows you: Client id');
     expect(markup).toContain('placeholder="xxxxxxxxxx.apps.googleusercontent.com"');
@@ -163,7 +171,7 @@ describe('the owner step after the client (after-owner)', () => {
 
     expect(text).toContain('1 Address 2 Client 3 Owner 4 Sign in');
     expect(text).toContain(`Its owner Address ${GOOGLE_URL} OAuth client Supplied: ${GOOGLE_CLIENT_ID}`);
-    expect(text).toContain('Add google-calendar');
+    expect(text).toContain('Add calendarmcp');
     expect(text).toMatch(/Back to the client$/);
   });
 

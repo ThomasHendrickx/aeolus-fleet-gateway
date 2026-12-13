@@ -1,6 +1,6 @@
-import { Outcome } from '../../forms/ui/outcome';
+import { InlineError } from '@aeolus-fleet/ui';
 
-/** Why the API refused a step, said on that step; nothing while it was not refused. */
-export function Refused({ refusal }: { refusal: string | undefined }) {
-  return refusal === undefined ? null : <Outcome state={{ kind: 'refused', message: refusal }} />;
+/** Why the API refused a step, said on that step with what to do where it says so; nothing while it was not refused. */
+export function Refused({ refusal, description }: { refusal: string | undefined; description?: string | undefined }) {
+  return refusal === undefined ? null : <InlineError title={refusal} description={description} variant="section" />;
 }
