@@ -2,11 +2,12 @@ import type { FleetId } from '@aeolus-fleet/common';
 
 import type { PartySignIns } from '../party-grants/ports.js';
 import { refuse, type DomainError } from '../shared/errors.js';
-import type { Result } from '../shared/result.js';
+import type { Err, Result } from '../shared/result.js';
 import type { SignInClient, TokenEndpointAuthMethod, UrlClientMode } from '../vault/credential.js';
 import type { ApproveParty, ApprovePartyRefusal } from './approve-party.js';
 import type { AuthorizationServers, DiscoveredSignIn, PartyStore } from './ports.js';
 import type { ShownParty } from './shown-party.js';
+import { checkClientChoice, type ClientChoiceRefusal } from './sign-in-offer.js';
 
 /** The PKCE method the gateway signs in with; an authorization server that does not state it is refused (MCP authorization). */
 const PKCE_METHOD = 'S256';
@@ -40,6 +41,25 @@ function scopeOf(discovered: DiscoveredSignIn): string {
   const [listed, addable] = discovered.serverScopes.length === 0 ? [discovered.openIdScopes, ADDED_OPEN_ID_SCOPES] : [discovered.serverScopes, ADDED_SCOPES];
   const added = addable.filter((scope) => listed.includes(scope) && !asked.includes(scope));
   return [...asked, ...added].join(' ');
+}
+
+/** The refusal a client choice that does not fit the sign-in answers; it names the choices that may fit, never switching to one (decision 0074). */
+function refusalOf(signIn: DiscoveredSignIn, refusal: ClientChoiceRefusal): Err<DomainError<'NO_DYNAMIC_REGISTRATION' | 'SIGN_IN_CHECK_FAILED'>> {
+  switch (refusal.kind) {
+    case 'noDynamicRegistration':
+      return refuse('NO_DYNAMIC_REGISTRATION', `The authorization server ${signIn.issuer} offers no dynamic registration: choose a supplied client or a gateway URL`);
+    case 'noFormSecretRegistration':
+      return refuse('SIGN_IN_CHECK_FAILED', 'The authorization server does not support client_secret_post registration.');
+    case 'noClientId':
+    case 'noClientSecret':
+    case 'secretForPublicClient':
+      return refuse('SIGN_IN_CHECK_FAILED', 'Supply a dedicated client id, with a secret only for form-secret or Basic authentication.');
+    case 'methodNotStated':
+    case 'urlNotStated':
+      return refuse('SIGN_IN_CHECK_FAILED', 'The authorization server does not support the selected client authentication method.');
+    case 'documentNotStated':
+      return refuse('SIGN_IN_CHECK_FAILED', 'The authorization server does not advertise client metadata document support. Choose another client option or check the service configuration.');
+  }
 }
 
 /**
@@ -104,13 +124,11 @@ export function createAddSignInServer(deps: {
       return refuse('SIGN_IN_CHECK_FAILED', `The authorization server ${signIn.issuer} does not state PKCE ${PKCE_METHOD}`);
     }
     const choice = input.client ?? { source: 'automatic' };
+    const checked = checkClientChoice(signIn, choice);
+    if (!checked.isOk) {
+      return refusalOf(signIn, checked.error);
+    }
     if (choice.source === 'url') {
-      if (choice.mode === 'document' && !signIn.isClientIdMetadataDocumentSupported) {
-        return refuse('SIGN_IN_CHECK_FAILED', 'The authorization server does not advertise client metadata document support. Choose another client option or check the service configuration.');
-      }
-      if (!signIn.tokenEndpointAuthMethods.includes('none')) {
-        return refuse('SIGN_IN_CHECK_FAILED', 'The authorization server does not support the selected client authentication method.');
-      }
       const client: SignInClient = {
         source: 'url',
         urlMode: choice.mode,
@@ -132,13 +150,6 @@ export function createAddSignInServer(deps: {
       return approve({ ...input, credential: { kind: 'personSignIn', client } });
     }
     if (choice.source === 'fixed') {
-      const isPublic = choice.tokenEndpointAuthMethod === 'none';
-      if (choice.clientId.trim() === '' || (isPublic ? choice.clientSecret !== null : choice.clientSecret === null || choice.clientSecret === '')) {
-        return refuse('SIGN_IN_CHECK_FAILED', 'Supply a dedicated client id, with a secret only for form-secret or Basic authentication.');
-      }
-      if (!signIn.tokenEndpointAuthMethods.includes(choice.tokenEndpointAuthMethod)) {
-        return refuse('SIGN_IN_CHECK_FAILED', 'The authorization server does not support the selected client authentication method.');
-      }
       const client: SignInClient = {
         ...choice,
         urlMode: null,
@@ -157,10 +168,7 @@ export function createAddSignInServer(deps: {
       return approve({ ...input, credential: { kind: 'personSignIn', client } });
     }
     if (signIn.registrationEndpoint === null) {
-      return refuse('NO_DYNAMIC_REGISTRATION', `The authorization server ${signIn.issuer} offers no dynamic registration`);
-    }
-    if (!signIn.tokenEndpointAuthMethods.includes('client_secret_post')) {
-      return refuse('SIGN_IN_CHECK_FAILED', 'The authorization server does not support client_secret_post registration.');
+      return refusalOf(signIn, { kind: 'noDynamicRegistration' });
     }
     const scope = scopeOf(signIn);
     const registered = await deps.servers.register(signIn.registrationEndpoint, { clientName: `Aeolus: ${name}`, redirectUri: deps.redirectUri, scope });

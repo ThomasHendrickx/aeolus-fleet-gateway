@@ -102,10 +102,10 @@ describe('an approver adds an outside MCP server where each person signs in (dec
     expect({ registered: attio.registered, commissioned: fleet.state.commissioned, parties: parties.held.size }).toEqual({ registered: [], commissioned: [], parties: 0 });
   });
 
-  it('is refused when the server offers no dynamic registration, keeping nothing', async () => {
+  it('is refused when the server offers no dynamic registration, naming the other choices and keeping nothing (Q7)', async () => {
     const attio = fakeAuthorizationServers(ok({ ...ATTIO_SIGN_IN, registrationEndpoint: null }));
 
-    await expect(adding(attio.servers)(anAddition())).resolves.toMatchObject({ isOk: false, error: { kind: 'NO_DYNAMIC_REGISTRATION' } });
+    await expect(adding(attio.servers)(anAddition())).resolves.toMatchObject({ isOk: false, error: { kind: 'NO_DYNAMIC_REGISTRATION', message: 'The authorization server https://app.attio.com offers no dynamic registration: choose a supplied client or a gateway URL' } });
     expect({ commissioned: fleet.state.commissioned, parties: parties.held.size }).toEqual({ commissioned: [], parties: 0 });
   });
 
