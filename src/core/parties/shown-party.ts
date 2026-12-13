@@ -11,10 +11,11 @@ interface ShownPartyBase {
   proxyShipId: ShipId | null;
 }
 
-/** A sign-in server's scopes (decision 0067, oauth-fixed-clients Q3, Q4): the server's list, those kept from it, and whether Google is asked for offline access. */
+/** A sign-in server's scopes (decision 0067, oauth-fixed-clients Q3, Q4): the server's list, those kept from it, the issuer that asks for them, and whether Google is asked for offline access. */
 export interface ShownSignInScopes {
   offered: string[];
   kept: string[];
+  issuer: string;
   isOfflineAccessAsked: boolean;
 }
 
@@ -42,7 +43,7 @@ export type ListedParty = ShownParty & FromFleet;
 
 export function shownSignInScopesOf(client: SignInClient): ShownSignInScopes {
   const { offered, kept } = storedSignInScopesOf(client);
-  return { offered: [...offered], kept: [...kept], isOfflineAccessAsked: isOfflineAccessAskedOf(client.issuer) };
+  return { offered: [...offered], kept: [...kept], issuer: client.issuer, isOfflineAccessAsked: isOfflineAccessAskedOf(client.issuer) };
 }
 
 export function shownPartyOf(party: Party): ShownParty {

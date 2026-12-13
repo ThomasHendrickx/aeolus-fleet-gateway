@@ -651,7 +651,7 @@ const shownPartyBase = { name: z.string(), state: z.enum(['commissioning', 'awai
 /** An outside A2A agent's own fields: its card address, its credential's kind, its calls at once and its repeatable mark (A9). */
 const agentFields = { cardUrl: z.string(), credentialKind: z.enum(['none', 'bearer', 'clientCredentials']), concurrencyLimit: z.int(), isRepeatable: z.boolean() };
 /** A sign-in server's scopes: the server's list, those kept from it, and whether Google is asked for offline access (oauth-fixed-clients Q3, Q4). */
-const signInScopesSchema = z.object({ offered: z.array(z.string()), kept: z.array(z.string()), isOfflineAccessAsked: z.boolean() }).nullable();
+const signInScopesSchema = z.object({ offered: z.array(z.string()), kept: z.array(z.string()), issuer: z.string(), isOfflineAccessAsked: z.boolean() }).nullable();
 const shownPartySchema = z.discriminatedUnion('kind', [
   z.object({ ...shownPartyBase, kind: z.literal('mcpServer'), url: z.string(), credentialKind: z.enum(['none', 'bearer', 'clientCredentials', 'personSignIn']), concurrencyLimit: z.int(), signInScopes: signInScopesSchema }),
   z.object({ ...shownPartyBase, kind: z.literal('mcpClient'), clientId: z.string() }),

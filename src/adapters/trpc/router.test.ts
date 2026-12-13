@@ -1936,7 +1936,7 @@ describe('supplied outside OAuth clients through the API', () => {
   it('passes the scopes the person adding kept on to adding the server, and answers the scopes kept (oauth-fixed-clients Q3)', async () => {
     const { context } = aContext(ARGO_COOKIE);
     const additions: unknown[] = [];
-    const signInScopes = { offered: ['calendar.readonly', 'calendar.events'], kept: ['calendar.events'], isOfflineAccessAsked: true };
+    const signInScopes = { offered: ['calendar.readonly', 'calendar.events'], kept: ['calendar.events'], issuer: 'https://accounts.google.com', isOfflineAccessAsked: true };
     context.addSignInServer = (input) => {
       additions.push(input);
       return Promise.resolve(ok({ name: input.name, kind: 'mcpServer', url: input.url, credentialKind: 'personSignIn', state: 'crewed', proxyShipId: null, ownerShipId: OWNER, concurrencyLimit: 4, signInScopes }));
@@ -2419,7 +2419,7 @@ describe("a person adding a server reads its sign-in through the gateway's API (
 });
 
 describe("changing the scopes kept on a server's page (oauth-fixed-clients Q3)", () => {
-  const SCOPES = { offered: ['calendar.readonly', 'calendar.events'], kept: ['calendar.events'], isOfflineAccessAsked: true };
+  const SCOPES = { offered: ['calendar.readonly', 'calendar.events'], kept: ['calendar.events'], issuer: 'https://accounts.google.com', isOfflineAccessAsked: true };
 
   it('passes the scopes kept on in its fleet, and answers the scopes as kept', async () => {
     const { context } = aContext(ARGO_COOKIE);
