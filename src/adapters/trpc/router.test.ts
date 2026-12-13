@@ -1932,6 +1932,21 @@ describe('supplied outside OAuth clients through the API', () => {
     expect(JSON.stringify(result)).not.toContain('secret');
   });
 
+  it('passes the scopes the person adding kept on to adding the server, and answers the scopes kept (oauth-fixed-clients Q3)', async () => {
+    const { context } = aContext(ARGO_COOKIE);
+    const additions: unknown[] = [];
+    const signInScopes = { offered: ['calendar.readonly', 'calendar.events'], kept: ['calendar.events'], isOfflineAccessAsked: true };
+    context.addSignInServer = (input) => {
+      additions.push(input);
+      return Promise.resolve(ok({ name: input.name, kind: 'mcpServer', url: input.url, credentialKind: 'personSignIn', state: 'crewed', proxyShipId: null, ownerShipId: OWNER, concurrencyLimit: 4, signInScopes }));
+    };
+
+    const result = await gatewayRouter.createCaller(context).parties.approve({ ...approval, credential: { kind: 'personSignIn', keptScopes: ['calendar.events'] } });
+
+    expect(additions).toMatchObject([{ keptScopes: ['calendar.events'] }]);
+    expect(result).toMatchObject({ signInScopes });
+  });
+
   it.each([
     { source: 'fixed', clientId: 'dedicated', clientSecret: null, tokenEndpointAuthMethod: 'private_key_jwt' },
     { source: 'fixed', clientId: 'dedicated', clientSecret: null, tokenEndpointAuthMethod: 'none', registrationClientUri: 'https://evil.example/client' },
@@ -2349,7 +2364,7 @@ describe('a person looks up one reachable ship for a conversation header (#390)'
 
 describe("a person adding a server reads its sign-in through the gateway's API (oauth-fixed-clients Q7)", () => {
   const GOOGLE_URL = 'https://calendarmcp.googleapis.com/mcp/v1';
-  const OFFER = { issuer: 'https://accounts.google.com', isAutomaticOffered: false, hasRegistrationEndpoint: false, suppliedMethods: ['client_secret_post' as const, 'client_secret_basic' as const], isUrlOffered: false, isUrlDocumentOffered: false, fits: 'fixed' as const };
+  const OFFER = { issuer: 'https://accounts.google.com', isAutomaticOffered: false, hasRegistrationEndpoint: false, suppliedMethods: ['client_secret_post' as const, 'client_secret_basic' as const], isUrlOffered: false, isUrlDocumentOffered: false, fits: 'fixed' as const, scopes: ['https://www.googleapis.com/auth/calendar.readonly'], isOfflineAccessAsked: true };
 
   it('answers what the sign-in offers and why a chosen client does not fit, passing the choice on', async () => {
     const { context } = aContext(ARGO_COOKIE);
