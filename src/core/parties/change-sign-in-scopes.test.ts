@@ -22,7 +22,7 @@ describe("a person with fleet:manage changes the scopes kept on the server's pag
   it("keeps the scopes chosen from the server's list, with those asked beside it, for each next sign-in", async () => {
     const changed = await changing({ fleetId: FLEET_ID, name: 'google-calendar', keptScopes: [CALENDAR_EVENTS, CALENDAR_READ] });
 
-    expect(changed).toEqual({ isOk: true, value: { offered: [CALENDAR_READ, CALENDAR_EVENTS], kept: [CALENDAR_READ, CALENDAR_EVENTS], isOfflineAccessAsked: true } });
+    expect(changed).toEqual({ isOk: true, value: { offered: [CALENDAR_READ, CALENDAR_EVENTS], kept: [CALENDAR_READ, CALENDAR_EVENTS], issuer: 'https://accounts.google.com', isOfflineAccessAsked: true } });
     await expect(parties.find(FLEET_ID, 'google-calendar')).resolves.toMatchObject({ credential: { client: { scope: `${CALENDAR_READ} ${CALENDAR_EVENTS} openid email`, clientSecret: 'secret-1' } } });
   });
 
