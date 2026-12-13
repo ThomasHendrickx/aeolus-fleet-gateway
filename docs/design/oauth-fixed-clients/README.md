@@ -1,6 +1,6 @@
 # OAuth MCP servers with a fixed or URL client: Google and Home Assistant
 
-Stage one of the design for [issue #467](https://github.com/ThomasHendrickx/aeolus-fleet-gateway/issues/467): the purpose, the lessons to check against, and a map of today's OAuth flow. Questions and mockups come in stage two, once Thomas agrees the purpose. Nothing below is a detailed decision.
+The design for [issue #467](https://github.com/ThomasHendrickx/aeolus-fleet-gateway/issues/467). Thomas agreed the purpose on 13 Dec. Sections 1 to 3 are stage one: the purpose, the lessons to check against, and a map of today's OAuth flow. Sections 4 to 6 are stage two: the questions Thomas decides, the mockups of the changed Add server form, and the full flow with its unhappy paths. Each question's pick below is a proposal until Thomas answers it; the mockups and the flow draw the picks.
 
 ## What we found first
 
@@ -109,3 +109,83 @@ sequenceDiagram
 | Retiring a party: revoke grants, delete only an owned registered client | `src/core/party-grants/end-party-grants.ts`, `src/core/parties/retire-party.ts` |
 
 Where it stops for #467: the default choice refuses servers without dynamic registration, and the refusal does not name the other choices; the scope sent to Google holds neither `offline_access` nor `access_type=offline`, so Google answers no refresh token and the grant ends with the access token; the issuer check against Google's trailing-slash name is unverified; the Home Assistant path is unproven against a real installation.
+
+## 4. Questions for Thomas
+
+Each is one decision, sent to Thomas through orchestrator-1 on 13 Dec with its context, options and a pick. The answer replaces the pick here.
+
+| # | Question | Pick (proposed) |
+| --- | --- | --- |
+| Q1 | Where the OAuth client id and secret live, and who sees them | As today: in the party's credential in the gateway database, the secret never shown again or carried; client id and callback URL shown on the server's page to people with `fleet:manage`. Sealing every outside credential at rest is [#469](https://github.com/ThomasHendrickx/aeolus-fleet-gateway/issues/469) |
+| Q2 | How the gateway URL client id is served (Home Assistant) | One URL, both answers: client metadata JSON to a JSON request, a small HTML page (name, `rel=redirect_uri`) otherwise; the URL mode select goes |
+| Q3 | Which outside scopes each person is asked for | The person adding the server unticks scopes from the server's list; stored on the party, changeable on its page. Amends 0067 |
+| Q4 | How a lasting sign-in (refresh token) is asked for | For the issuer `https://accounts.google.com` only, the authorize request adds `access_type=offline` and `prompt=consent` |
+| Q5 | How the outside account is named for Google | When RFC 8414 metadata lists no scopes, read the issuer's OpenID metadata and add `openid` (and `email`) when it lists them |
+| Q6 | The issuer check against a trailing slash | Equal up to a lone trailing slash on a URL with no path; every other difference still refuses |
+| Q7 | When automatic registration is not offered | Next on the address step reads discovery first; the client choice then shows what the server offers, suggests the fitting choice, and picks nothing for the person (0074) |
+| Q8 | When the provider refuses the sign-in | The server's page names the provider's error and, for known codes, the fix; the server stays added and its client can be changed |
+| Q9 | When the refresh token is revoked or the client stops working | `invalid_grant` per person as 0067, with the reason shown; `invalid_client` ends no grant and shows the server's client as broken to its managers until the client is changed; the form warns about Google's 7 day Testing limit |
+| Q10 | Changing the client of an added server | On the server's Change page; same client id keeps the grants, another client id ends them and tells each person |
+
+Found while drawing Q8: Google answers `redirect_uri_mismatch` and an unknown client id on its own page and never returns to the gateway, so the gateway can only prevent those (the callback URL to copy, the client id checked against Google's format), not explain them afterwards. What comes back is `access_denied` (cancelled, or not a test user) and, at the token request, `invalid_client` (wrong secret).
+
+## 5. Mockups
+
+[`mockups/add-server.html`](mockups/add-server.html) draws every state on Bridge's shell with the gateway's tokens (`mockups/tokens.css`, copied from `@aeolus-fleet/ui` 0.46.1) and Geist: open it with `?state=<state>&theme=light|dark`, at phone or desktop width. Each state has four PNGs in [`mockups/screenshots/`](mockups/screenshots/), named `<state>-<phone|desktop>-<light|dark>.png` (phone 390 px, desktop 1440 px, full page).
+
+| State | What it shows |
+| --- | --- |
+| `before-address` | Today: address, Each person signs in, OAuth client select on Automatic registration |
+| `before-supplied` | Today: Supplied client chosen, callback URL as plain text, id, method, secret |
+| `before-refused` | Today: the Owner step refusing "offers no dynamic registration", naming no way forward |
+| `before-provider-refused` | Today: the server's page after Google refused, with the generic message |
+| `after-address` | Address and Each person signs in; no client choice yet; Next reads the sign-in first (Q7) |
+| `after-checking` | Next pressed: disabled, spinner, "Reading the sign-in..." |
+| `after-unreachable` | Discovery found no sign-in: why, nothing added, address kept |
+| `after-client` | Google: what it offers (no dynamic registration found), Supplied client suggested, the callback URL to copy, client id, authentication, secret, the Testing warning (Q9), the scopes to keep (Q3), offline access said (Q4) |
+| `after-copied` | The same, callback copied and fields filled |
+| `after-client-refused` | A method Google does not state: refusal in place, the field marked, input kept |
+| `after-home-assistant` | Home Assistant: Gateway URL suggested, the client URL shown, nothing to register (Q2) |
+| `after-owner` | Owner step with a summary of the client and scopes |
+| `after-sign-in` | Added; the approver signs in, told what Google will ask |
+| `after-provider-refused` | The server's page after `invalid_client`: what it means, who fixes it, Change the client (Q8, Q10) |
+| `after-denied` | The server's page after `access_denied`: cancelled or not a test user (Q8) |
+| `after-client-broken` | The server's page when a refresh answered `invalid_client`: grants kept, calls refused until the client is changed (Q9) |
+
+## 6. The flow, happy and unhappy paths
+
+The flow as the picks draw it. Unhappy paths end in a state the person sees; none switches the client by itself (0074).
+
+```mermaid
+flowchart TD
+  A[Person with fleet:manage: address, Each person signs in, Next] --> D{Discovery: protected resource metadata, then authorization server metadata}
+  D -- no resource metadata or no AS named --> U1[after-unreachable: no sign-in found, nothing added]
+  D -- issuer differs beyond a lone trailing slash Q6 --> U2[Refused: issuer mismatch, nothing added]
+  D -- no PKCE S256 --> U3[Refused: server does not state PKCE S256]
+  D -- found --> O[Client step: what the server offers Q7]
+  O --> C{Person picks the client}
+  C -- Automatic, registration endpoint present --> R{RFC 7591 registration}
+  R -- refused --> U4[Refusal in place with the reason; other choices named]
+  R -- registered --> S
+  C -- Supplied: copies callback, registers it at Google, enters id, method, secret --> V{Method stated by the server? id and secret present?}
+  V -- no --> U5[after-client-refused: field marked, input kept]
+  V -- yes --> S
+  C -- Gateway URL --> GU[Gateway makes the client URL, serves JSON and HTML Q2] --> S
+  S[Scopes kept by the person adding Q3; openid from OpenID metadata Q5] --> W[Owner step: name, owner, calls at once]
+  W --> AP[approveParty: store the client, commission and crew the proxy ship]
+  AP --> SI[Approver presses Sign in]
+  SI --> AZ[Authorize: client_id, redirect_uri, scope, state, PKCE, resource; Google: access_type=offline, prompt=consent Q4]
+  AZ -- redirect_uri not registered or unknown client id --> G1[Google's own error page; never returns. Prevented by the copy step]
+  AZ -- access_denied --> U6[after-denied: cancelled or not a test user]
+  AZ -- code --> T{Token request with client authentication}
+  T -- invalid_client: wrong secret --> U7[after-provider-refused: Change the client Q8, Q10]
+  T -- state, iss or ID token check fails --> U8[Refused: press Sign in again]
+  T -- tokens --> GR[Grant stored per person, outside account named, tools read]
+  GR --> L{Keep alive: refresh ahead and idle}
+  L -- refreshed --> L
+  L -- invalid_grant: revoked, password changed, Testing 7 days --> U9[That person's grant ends; told once; calls answer no usable grant Q9]
+  L -- invalid_client: client deleted or secret rotated --> U10[after-client-broken: grants kept, calls refused, managers alerted Q9]
+  U10 -- client changed, same id --> L
+  U10 -- client changed, other id --> U11[Every grant ends; each person told to sign in again Q10]
+  L -- no refresh token: provider gave none --> U12[Grant ends at access token expiry; same as invalid_grant]
+```

@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bridge · Add MCP server (#467 mockup)</title>
+<!-- The gateway's design tokens, copied from @aeolus-fleet/ui 0.46.1 dist/tokens.css, and its self-hosted Geist fonts. -->
+<link rel="stylesheet" href="tokens.css">
+<style>
+@font-face{font-family:"Geist";src:url("../../../../web/app/fonts/geist-variable.woff2") format("woff2");font-weight:100 900}
+@font-face{font-family:"Geist Mono";src:url("../../../../web/app/fonts/geist-mono-variable.woff2") format("woff2");font-weight:100 900}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-size:var(--text-body);line-height:var(--text-body--line-height)}
+svg{width:16px;height:16px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.app{display:flex;min-height:100vh}@media (max-width:639px){.app{min-height:calc(100vh - var(--size-tabbar))}}
+aside{min-height:100vh;width:var(--size-sidebar);flex-shrink:0;border-right:1px solid var(--border);background:var(--sidebar);padding:12px;display:flex;flex-direction:column;gap:2px}
+.brand{display:flex;align-items:center;gap:10px;height:40px;margin-bottom:10px;padding:0 8px;font-weight:600}
+.mark{display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;border-radius:var(--radius-md);background:var(--primary);color:var(--primary-foreground)}
+.side{display:flex;align-items:center;gap:10px;height:30px;padding:0 10px;border-radius:var(--radius-md);color:var(--foreground);text-decoration:none}
+.side.on{background:var(--accent);font-weight:500}.side.on svg{color:var(--primary)}
+.side .n{margin-left:auto;font-size:var(--text-caption);color:var(--muted-foreground)}
+.side .n.w{color:var(--tone-waiting-fg)}
+.group{margin:14px 10px 4px;font-size:var(--text-caption);color:var(--muted-foreground)}
+.foot{margin-top:auto;display:flex;align-items:center;gap:8px;padding:8px;border-top:1px solid var(--border)}
+.avatar{display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;border-radius:50%;background:var(--secondary);font-weight:600;font-size:var(--text-caption)}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+header{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:8px;height:var(--size-header);border-bottom:1px solid var(--border);background:var(--background);padding:0 12px 0 16px}
+.crumb{color:var(--muted-foreground)}.crumb b{color:var(--foreground);font-weight:600}
+.ptitle,.back,.phone-only{display:none}
+.live{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:var(--text-meta);color:var(--muted-foreground)}
+.live i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--tone-ok-fg)}
+.content{padding:24px}
+.page{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;max-width:640px}
+h1{margin:0;font-size:var(--text-heading-touch);line-height:var(--text-heading-touch--line-height);font-weight:600}
+h2{margin:0;font-size:var(--text-section);line-height:var(--text-section--line-height);font-weight:600}
+.steps{display:flex;flex-wrap:wrap;gap:16px;margin:0;padding:0;list-style:none;font-size:var(--text-meta)}
+.steps li{color:var(--muted-foreground)}.steps li.done,.steps li.at{color:var(--foreground);font-weight:600}
+.card{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--card);color:var(--card-foreground);padding:12px}
+fieldset{border:0;margin:0;padding:0;display:grid;gap:12px;min-width:0}
+legend{font-weight:500;padding:0;margin-bottom:12px}
+label,.label{display:grid;gap:4px}
+.input,.select{height:36px;width:100%;border:1px solid var(--input);border-radius:var(--radius-md);background:var(--background);color:var(--foreground);padding:0 12px;display:flex;align-items:center}
+.input{font-family:var(--font-mono);font-size:var(--text-code);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.input.empty{color:var(--muted-foreground)}
+.input.bad{border-color:var(--destructive-text)}
+.select{justify-content:space-between;padding-right:10px}.select svg{color:var(--muted-foreground)}
+.muted{color:var(--muted-foreground);margin:0}
+p{margin:0}
+.mono{font-family:var(--font-mono);font-size:var(--text-code);word-break:break-all}
+.btn{display:inline-flex;height:36px;align-items:center;justify-content:center;gap:8px;border-radius:var(--radius-md);padding:0 16px;font:500 var(--text-body)/1 var(--font-sans);border:1px solid transparent;cursor:pointer;white-space:nowrap}
+.btn.primary{background:var(--primary);color:var(--primary-foreground)}
+.btn.secondary{background:var(--card);color:var(--foreground);border-color:var(--border)}
+.btn.sm{height:28px;padding:0 10px;font-size:var(--text-meta)}
+.btn:disabled{opacity:.6;cursor:wait}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.spin{width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;display:inline-block;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.attention{display:flex;gap:8px;border:1px solid var(--tone-attention-border);background:var(--tone-attention-bg);color:var(--tone-attention-fg);border-radius:var(--radius-lg);padding:12px}
+.attention .t{font-weight:500}.attention .d{font-size:var(--text-meta);color:var(--foreground);margin-top:4px}
+.ok{border:1px solid var(--tone-ok-border);background:var(--tone-ok-bg);color:var(--tone-ok-fg);border-radius:var(--radius-md);padding:8px 12px}
+.waiting{display:flex;gap:8px;border:1px solid var(--tone-waiting-border);background:var(--tone-waiting-bg);color:var(--tone-waiting-fg);border-radius:var(--radius-lg);padding:10px 12px;font-size:var(--text-meta)}
+.waiting span{color:var(--foreground)}
+.offers{display:grid;gap:6px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--muted);padding:10px 12px}
+.offer{display:flex;gap:8px;align-items:flex-start}
+.offer .tag{margin-left:auto;font-size:var(--text-caption);border:1px solid var(--border);border-radius:var(--radius-sm);padding:0 6px;color:var(--muted-foreground);white-space:nowrap}
+.offer.no{color:var(--muted-foreground)}
+.choices{display:grid;gap:8px}
+.choice{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-radius:var(--radius-md);padding:10px 12px}
+.choice.on{border-color:var(--ring);background:var(--highlight)}
+.choice.off{color:var(--muted-foreground);background:var(--muted)}
+.radio{width:16px;height:16px;border-radius:50%;border:1px solid var(--input);flex-shrink:0;margin-top:1px;background:var(--background)}
+.choice.on .radio{border:5px solid var(--primary)}
+.choice b{font-weight:500}.choice small{display:block;color:var(--muted-foreground);font-size:var(--text-meta)}
+.sug{font-size:var(--text-caption);color:var(--tone-active-fg);background:var(--tone-active-bg);border:1px solid var(--tone-active-border);border-radius:var(--radius-sm);padding:0 6px;margin-left:6px;font-weight:400}
+.copy{display:flex;gap:8px;align-items:center;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--muted);padding:6px 6px 6px 12px}
+.copy .mono{flex:1;min-width:0}.copy .btn{flex:none}
+.scopes{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:2px 16px}
+.check{display:flex;gap:8px;align-items:flex-start;padding:4px 0}
+.box{width:16px;height:16px;border-radius:var(--radius-xs);border:1px solid var(--input);flex-shrink:0;margin-top:1px;display:inline-flex;align-items:center;justify-content:center;background:var(--background)}
+.box.on{background:var(--primary);border-color:var(--primary);color:var(--primary-foreground)}.box svg{width:12px;height:12px;stroke-width:3}
+.field-error{display:flex;gap:6px;align-items:center;font-size:var(--text-meta);color:var(--destructive-text)}.field-error svg{width:14px;height:14px}
+.hr{height:1px;background:var(--border);margin:2px 0}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 16px}.kv dt{color:var(--muted-foreground)}.kv dd{margin:0}
+.tabs{display:none}
+.note{font-size:var(--text-caption);color:var(--muted-foreground)}
+@media (max-width:639px){
+  body{font-size:var(--text-body-touch);line-height:var(--text-body-touch--line-height)}
+  aside,.crumb,.desk-only{display:none}
+  .back{display:inline-flex;width:32px;height:32px;align-items:center;justify-content:center}
+  .back svg{width:20px;height:20px}
+  .ptitle{display:block;flex:1;font-weight:600;font-size:18px}
+  .phone-only{display:inline-flex}
+  .live{margin-left:0}
+  h1.desk{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .content{padding:16px 16px 24px}
+  .input,.select,.btn{height:var(--size-control-touch)}
+  .input{font-size:var(--text-input-touch)}
+  .btn{flex:1}
+  .tabs{display:flex;height:var(--size-tabbar);border-top:1px solid var(--border);background:var(--card);justify-content:space-around;align-items:center;font-size:var(--text-caption);color:var(--muted-foreground)}
+  .tabs span{display:grid;justify-items:center;gap:2px}
+  .tabs svg{width:22px;height:22px}
+  .scopes{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand"><span class="mark"><svg viewBox="0 0 24 24"><path d="M2 21c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1s1.2 1 2.5 1c2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M19.38 20A11.6 11.6 0 0 0 21 14l-9-4-9 4c0 2.9.94 5.34 2.81 7.76"/><path d="M19 13V7a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v6"/><path d="M12 10v4"/><path d="M12 2v3"/></svg></span>Bridge</div>
+    <a class="side"><svg viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>Waiting on you<span class="n w">2</span></a>
+    <a class="side"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>Stay aware<span class="n">5</span></a>
+    <a class="side"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Messages</a>
+    <a class="side"><svg viewBox="0 0 24 24"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></svg>Done</a>
+    <a class="side"><svg viewBox="0 0 24 24"><path d="M12 10v4M12 2v3M19 13V7a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v6M19.38 20A11.6 11.6 0 0 0 21 14l-9-4-9 4c0 2.9.94 5.34 2.81 7.76"/></svg>Your fleet</a>
+    <div class="group">Settings</div>
+    <a class="side"><svg viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg>Where things show</a>
+    <a class="side on"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20"/></svg>Outside parties</a>
+    <a class="side"><svg viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>Fleets and account</a>
+    <div class="foot"><span class="avatar">TH</span>Thomas</div>
+  </aside>
+  <div class="main">
+    <header>
+      <a class="back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></a>
+      <span class="crumb">Home fleet / Outside parties / <b id="crumb">Add MCP server</b></span>
+      <span class="ptitle" id="ptitle">Add MCP server</span>
+      <span class="live"><i></i>Live</span>
+      <span class="avatar phone-only">TH</span>
+    </header>
+    <div class="content"><div class="page" id="page"></div></div>
+  </div>
+</div>
+<nav class="tabs"><span><svg viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>Waiting</span><span><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/></svg>Aware</span><span><svg viewBox="0 0 24 24"><path d="M18 6 7 17l-5-5"/></svg>Done</span><span><svg viewBox="0 0 24 24"><path d="M12 10v4M12 2v3M19 13V7a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v6"/></svg>Fleet</span></nav>
+<script>
+/*
+ * One page, every state: ?state=<name>&theme=light|dark. Phone or desktop by
+ * the window's width. The states are listed in ../README.md, section 5.
+ */
+const params = new URLSearchParams(location.search);
+document.documentElement.classList.toggle('dark', params.get('theme') === 'dark');
+const state = params.get('state') || 'after-client';
+
+const ICON = {
+  down: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
+  alert: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>',
+  check: '<svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>',
+  x: '<svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  copy: '<svg viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>',
+  clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
+  out: '<svg viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></svg>',
+};
+const CALLBACK = 'https://gateway.example.org/outside-parties/sign-in/done';
+const GOOGLE = 'https://calendarmcp.googleapis.com/mcp/v1';
+const HA = 'https://home.example.org/api/mcp';
+
+const steps = (names, at) => `<ol class="steps">${names.map((n, i) => `<li class="${i < at ? 'done' : i === at ? 'at' : ''}"${i === at ? ' aria-current="step"' : ''}>${i + 1} ${n}</li>`).join('')}</ol>`;
+const BEFORE_STEPS = ['Address', 'Owner', 'Sign in'];
+const AFTER_STEPS = ['Address', 'Client', 'Owner', 'Sign in'];
+const field = (label, value, opts = {}) => `<label><span>${label}</span><span class="input${value ? '' : ' empty'}${opts.bad ? ' bad' : ''}">${value || opts.placeholder || ''}</span>${opts.error ? `<span class="field-error">${ICON.alert}${opts.error}</span>` : ''}${opts.help ? `<span class="note">${opts.help}</span>` : ''}</label>`;
+const select = (label, value) => `<label><span>${label}</span><span class="select">${value}${ICON.down}</span></label>`;
+const attention = (title, desc) => `<div class="attention" role="alert">${ICON.alert}<div><p class="t">${title}</p>${desc ? `<p class="d">${desc}</p>` : ''}</div></div>`;
+const copyRow = (copied) => `<div class="copy"><span class="mono">${CALLBACK}</span><button class="btn secondary sm" type="button">${copied ? ICON.check + 'Copied' : ICON.copy + 'Copy'}</button></div>`;
+const credential = `<fieldset><legend>The server's credential</legend><span class="select">Each person signs in${ICON.down}</span><p class="muted">Each person signs in for themselves. A ship calls under its owner's sign-in.</p>`;
+
+const SCOPES = [
+  ['calendar.readonly', 'See your calendars and events', true],
+  ['calendar.events.readonly', 'See events on all your calendars', true],
+  ['calendar.freebusy', 'See when you are free or busy', true],
+  ['calendar.events', 'Change events on all your calendars', true],
+  ['calendar.events.owned', 'Change events you own', false],
+  ['calendar.calendarlist.readonly', 'See the list of your calendars', true],
+  ['calendar.calendarlist', 'Change the list of your calendars', false],
+  ['calendar.calendars.readonly', 'See the settings of your calendars', false],
+  ['calendar.calendars', 'Change the settings of your calendars', false],
+  ['calendar.settings.readonly', 'See your Calendar settings', false],
+  ['calendar.addons.execute', 'Run Calendar add-ons', false],
+  ['calendar', 'See, change, share and delete all your calendars', false],
+];
+const scopeList = () => `<fieldset><legend>What each person is asked to allow</legend>
+  <p class="muted">Google names 12 scopes and asks for none by itself. Keep only what your fleet's ships need. Each person sees these on Google's own screen and can allow fewer.</p>
+  <div class="scopes">${SCOPES.map(([s, d, on]) => `<div class="check"><span class="box${on ? ' on' : ''}">${on ? ICON.check : ''}</span><span><span class="mono">${s}</span><br><span class="note">${d}</span></span></div>`).join('')}</div>
+  <p class="note">5 of 12 kept. Scopes start with https://www.googleapis.com/auth/. Lasting sign-in: the gateway also asks Google for offline access, so a sign-in refreshes past the first hour.</p></fieldset>`;
+
+const offers = (kind) => kind === 'google'
+  ? `<div class="offers"><p><b>What ${'accounts.google.com'} offers</b></p>
+      <div class="offer no">${ICON.x}<span>Automatic registration</span><span class="tag">Not offered</span></div>
+      <div class="offer">${ICON.check}<span>A client you create in Google Cloud: id and secret, Form secret or Basic</span><span class="tag">Offered</span></div>
+      <div class="offer no">${ICON.x}<span>A URL as client id</span><span class="tag">Not stated</span></div></div>`
+  : `<div class="offers"><p><b>What home.example.org offers</b></p>
+      <div class="offer no">${ICON.x}<span>Automatic registration</span><span class="tag">Not offered</span></div>
+      <div class="offer">${ICON.check}<span>A URL as client id, public, no secret</span><span class="tag">Offered</span></div></div>`;
+
+const choices = (kind) => {
+  const google = kind === 'google';
+  return `<fieldset><legend>OAuth client</legend><div class="choices" role="radiogroup">
+    <div class="choice off"><span class="radio"></span><span><b>Automatic registration</b><small>Not offered by this server: it has no registration endpoint.</small></span></div>
+    <div class="choice${google ? ' on' : ''}"><span class="radio"></span><span><b>Supplied client</b>${google ? '<span class="sug">Fits this server</span>' : ''}<small>A client you create at the service, with its id and secret.</small></span></div>
+    <div class="choice${google ? '' : ' on'}"><span class="radio"></span><span><b>Gateway URL</b>${google ? '' : '<span class="sug">Fits this server</span>'}<small>The gateway makes a URL that is this server's client id. No secret.</small></span></div>
+  </div></fieldset>`;
+};
+
+const STATES = {
+  'before-address': () => `${steps(BEFORE_STEPS, 0)}<form class="card">
+    ${field('Streamable HTTP address', GOOGLE)}
+    ${credential}${select('OAuth client', 'Automatic registration')}</fieldset>
+    <div><button class="btn primary" type="button">Next</button></div></form>`,
+  'before-supplied': () => `${steps(BEFORE_STEPS, 0)}<form class="card">
+    ${field('Streamable HTTP address', GOOGLE)}
+    ${credential}${select('OAuth client', 'Supplied client')}
+    <p class="muted">Use a client dedicated to this server. Register this exact callback URL with the service:</p>
+    <p class="mono">${CALLBACK}</p>
+    ${field('Client id', '1234567890-abc.apps.googleusercontent.com')}
+    ${select('Client authentication', 'Form secret')}
+    ${field('Client secret', '', { placeholder: '' })}
+    <p class="muted">Adding checks discovery and client settings. Sign in afterwards to check that the service accepts the client and callback.</p></fieldset>
+    <div><button class="btn primary" type="button">Next</button></div></form>`,
+  'before-refused': () => `${steps(BEFORE_STEPS, 1)}<form class="card">
+    <h2>Its owner</h2>
+    ${attention('The authorization server https://accounts.google.com offers no dynamic registration')}
+    <p class="mono muted">${GOOGLE}</p>
+    ${field("Proxy ship's name", 'calendarmcp')}
+    ${select('Owner', 'Thomas')}<p class="note">A person ship or argo. It answers for this server.</p>
+    ${field('Calls at once', '4')}
+    <p class="muted">Its tools show once someone signs in.</p>
+    <div class="row"><button class="btn primary" type="button">Add calendarmcp</button><button class="btn secondary" type="button">Back to the address</button></div></form>`,
+  'before-provider-refused': () => `<h1 class="desk">Google Calendar</h1><div class="card">
+    ${attention('You are not signed in to Google Calendar: the sign-in was cancelled or refused there')}
+    <dl class="kv"><dt>Address</dt><dd class="mono">${GOOGLE}</dd><dt>Your sign-in</dt><dd>Not signed in</dd></dl>
+    <div class="row"><button class="btn primary" type="button">Sign in to Google Calendar</button></div></div>`,
+
+  'after-address': (pending) => `${steps(AFTER_STEPS, 0)}<form class="card">
+    ${field('Streamable HTTP address', GOOGLE)}
+    ${credential}<p class="muted">Next reads what the server's sign-in offers, so you choose its OAuth client knowing what fits. Nothing is added yet.</p></fieldset>
+    <div><button class="btn primary" type="button"${pending ? ' disabled' : ''}>${pending ? '<span class="spin"></span>Reading the sign-in…' : 'Next'}</button></div></form>`,
+  'after-checking': () => STATES['after-address'](true),
+  'after-unreachable': () => `${steps(AFTER_STEPS, 0)}<form class="card">
+    ${attention('No sign-in found at https://calendarmcp.googleapis.com', 'The server named no authorization server, or its metadata did not answer. Check the address; nothing was added.')}
+    ${field('Streamable HTTP address', GOOGLE)}
+    ${credential}</fieldset>
+    <div><button class="btn primary" type="button">Next</button></div></form>`,
+  'after-client': (copied) => `${steps(AFTER_STEPS, 1)}<form class="card">
+    <p class="mono muted">${GOOGLE}</p>
+    ${offers('google')}
+    ${choices('google')}
+    <div class="hr"></div>
+    <div class="label"><span><b>1.</b> In Google Cloud, create an OAuth client of type Web application and add this exact URL as an authorized redirect URI:</span>${copyRow(copied)}</div>
+    <div class="label"><span><b>2.</b> Enter what Google shows you:</span></div>
+    ${field('Client id', copied ? '1234567890-abc.apps.googleusercontent.com' : '', { placeholder: 'xxxxxxxxxx.apps.googleusercontent.com' })}
+    ${select('Client authentication', 'Form secret')}
+    ${field('Client secret', copied ? '••••••••••••••••••••' : '', { help: 'Kept on the gateway. Never shown again, never sent to a ship.' })}
+    <div class="waiting">${ICON.clock}<span>A Google client in Testing ends each sign-in after 7 days, and only its test users can sign in. Publish it in Google Cloud for lasting sign-ins.</span></div>
+    <div class="hr"></div>
+    ${scopeList()}
+    <div class="row"><button class="btn primary" type="button">Next</button><button class="btn secondary" type="button">Back to the address</button></div></form>`,
+  'after-copied': () => STATES['after-client'](true),
+  'after-client-refused': () => `${steps(AFTER_STEPS, 1)}<form class="card">
+    <p class="mono muted">${GOOGLE}</p>
+    ${attention('Google does not accept Public (no secret) for this client', 'accounts.google.com states Form secret or Basic only. Choose one and enter the secret.')}
+    ${choices('google')}
+    <div class="label"><span>Redirect URI to register at Google</span>${copyRow(false)}</div>
+    ${field('Client id', '1234567890-abc.apps.googleusercontent.com')}
+    ${select('Client authentication', 'Public (no secret)')}<span class="field-error">${ICON.alert}Not stated by the server: choose Form secret or Basic</span>
+    <div class="row"><button class="btn primary" type="button">Next</button><button class="btn secondary" type="button">Back to the address</button></div></form>`,
+  'after-home-assistant': () => `${steps(AFTER_STEPS, 1)}<form class="card">
+    <p class="mono muted">${HA}</p>
+    ${offers('ha')}
+    ${choices('ha')}
+    <div class="label"><span>The client id the gateway makes for this server</span><div class="copy"><span class="mono">https://gateway.example.org/outside-oauth/clients/5f0c…e21a</span></div><span class="note">Home Assistant reads it and finds the callback ${CALLBACK} there. No secret and nothing to register.</span></div>
+    <p class="muted">Each person is asked for what Home Assistant names. It refreshes sign-ins by itself.</p>
+    <div class="row"><button class="btn primary" type="button">Next</button><button class="btn secondary" type="button">Back to the address</button></div></form>`,
+  'after-owner': () => `${steps(AFTER_STEPS, 2)}<form class="card">
+    <h2>Its owner</h2>
+    <dl class="kv"><dt>Address</dt><dd class="mono">${GOOGLE}</dd><dt>OAuth client</dt><dd>Supplied: <span class="mono">1234567890-abc.apps.googleusercontent.com</span></dd><dt>Asks for</dt><dd>5 of 12 scopes, offline access</dd></dl>
+    ${field("Proxy ship's name", 'google-calendar')}
+    ${select('Owner', 'Thomas')}<p class="note">A person ship or argo. It answers for this server.</p>
+    ${field('Calls at once', '4')}
+    <div class="row"><button class="btn primary" type="button">Add google-calendar</button><button class="btn secondary" type="button">Back to the client</button></div></form>`,
+  'after-sign-in': () => `${steps(AFTER_STEPS, 3)}<form class="card">
+    <p class="ok" role="status">google-calendar is added.</p>
+    <p>Sign in to google-calendar for yourself. Google asks you to allow 5 scopes and offline access. Its tools show after the first sign-in.</p>
+    <div class="row"><button class="btn primary" type="button">Sign in to google-calendar ${ICON.out}</button><button class="btn secondary" type="button">Later</button></div></form>`,
+  'after-provider-refused': () => `<h1 class="desk">google-calendar</h1><div class="card">
+    ${attention('Google refused the sign-in: invalid_client', 'Google did not accept the client id or secret. Someone with fleet:manage checks them in Google Cloud and changes the client here; then sign in again. Nothing else changed.')}
+    <dl class="kv"><dt>Address</dt><dd class="mono">${GOOGLE}</dd><dt>OAuth client</dt><dd class="mono">1234567890-abc.apps.googleusercontent.com</dd><dt>Redirect URI</dt><dd class="mono">${CALLBACK}</dd><dt>Your sign-in</dt><dd>Not signed in</dd></dl>
+    <div class="row"><button class="btn primary" type="button">Change the client</button><button class="btn secondary" type="button">Sign in again</button></div></div>`,
+  'after-denied': () => `<h1 class="desk">google-calendar</h1><div class="card">
+    ${attention('You did not allow google-calendar at Google', 'Google answered access_denied: you pressed Cancel, or this Google client is in Testing and your account is not one of its test users. Sign in again, or ask the server\'s owner to add you as a test user.')}
+    <dl class="kv"><dt>Address</dt><dd class="mono">${GOOGLE}</dd><dt>Your sign-in</dt><dd>Not signed in</dd></dl>
+    <div class="row"><button class="btn primary" type="button">Sign in again ${ICON.out}</button></div></div>`,
+  'after-client-broken': () => `<h1 class="desk">google-calendar</h1><div class="card">
+    ${attention('The OAuth client stopped working', 'Google answered invalid_client when the gateway refreshed a sign-in on 13 Dec, 21:04: the client was deleted or its secret changed. Every call answers "no usable sign-in" until the client is changed. Sign-ins are kept and work again once it is.')}
+    <dl class="kv"><dt>OAuth client</dt><dd class="mono">1234567890-abc.apps.googleusercontent.com</dd><dt>Sign-ins</dt><dd>3 people, waiting on the client</dd></dl>
+    <div class="row"><button class="btn primary" type="button">Change the client</button></div></div>`,
+};
+
+const PAGE_TITLE = { 'before-provider-refused': 'Google Calendar', 'after-provider-refused': 'google-calendar', 'after-denied': 'google-calendar', 'after-client-broken': 'google-calendar' };
+const title = PAGE_TITLE[state] ?? 'Add MCP server';
+document.getElementById('crumb').textContent = title;
+document.getElementById('ptitle').textContent = title;
+document.getElementById('page').innerHTML = (PAGE_TITLE[state] ? '' : '<h1 class="desk">Add MCP server</h1>') + (STATES[state] ?? STATES['after-client'])();
+</script>
+</body>
+</html>
