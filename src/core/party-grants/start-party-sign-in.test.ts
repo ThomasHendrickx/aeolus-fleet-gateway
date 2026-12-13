@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { FLEET_ID } from '../../../test/support/fleet-fakes.js';
 import { fakeSecrets } from '../../../test/support/oauth-fakes.js';
 import { memoryPartyStore } from '../../../test/support/party-fakes.js';
-import { MATHILDE_SHIP_ID, anAttioParty, fakePartySignIns, plainPartySignInSeals } from '../../../test/support/party-grant-fakes.js';
+import { ATTIO_CLIENT, MATHILDE_SHIP_ID, anAttioParty, fakePartySignIns, plainPartySignInSeals } from '../../../test/support/party-grant-fakes.js';
 import type { Actor } from '../actors/authenticate-actor.js';
 import { createStartPartySignIn } from './start-party-sign-in.js';
 
@@ -39,6 +39,22 @@ describe('a person starts signing in to an outside MCP server for themselves (de
       code_challenge_method: 'S256',
       resource: 'https://mcp.attio.com/mcp',
     });
+  });
+
+  it('asks Google for offline access with consent, so its sign-in lasts (oauth-fixed-clients Q4)', async () => {
+    await parties.save(anAttioParty({ name: 'google-calendar', credential: { kind: 'personSignIn', client: { ...ATTIO_CLIENT, issuer: 'https://accounts.google.com', authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth' } } }));
+
+    const started = await starting({ actor: MATHILDE, name: 'google-calendar' });
+
+    const url = new URL(started.isOk ? started.value.url : '');
+    expect({ accessType: url.searchParams.get('access_type'), prompt: url.searchParams.get('prompt') }).toEqual({ accessType: 'offline', prompt: 'consent' });
+  });
+
+  it('asks any other issuer for neither', async () => {
+    const started = await starting({ actor: MATHILDE, name: 'attio' });
+
+    const url = new URL(started.isOk ? started.value.url : '');
+    expect({ accessType: url.searchParams.get('access_type'), prompt: url.searchParams.get('prompt') }).toEqual({ accessType: null, prompt: null });
   });
 
   it('refuses an account with no person ship in the fleet', async () => {

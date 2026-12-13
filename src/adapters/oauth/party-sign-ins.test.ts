@@ -47,3 +47,19 @@ describe('stored outside client authentication', () => {
     expect(requests).toEqual([]);
   });
 });
+
+describe('the authorize address', () => {
+  const asked = { state: 'state-1', codeChallenge: 'challenge-1', redirectUri: 'https://gateway.test/done' };
+
+  it('asks offline access with consent where the core asks a lasting sign-in, as Google takes it (oauth-fixed-clients Q4)', () => {
+    const url = new URL(createPartySignIns().authorizeUrl(ATTIO_CLIENT, { ...asked, isOfflineAccessAsked: true }));
+
+    expect({ accessType: url.searchParams.get('access_type'), prompt: url.searchParams.get('prompt') }).toEqual({ accessType: 'offline', prompt: 'consent' });
+  });
+
+  it('asks neither otherwise', () => {
+    const url = new URL(createPartySignIns().authorizeUrl(ATTIO_CLIENT, { ...asked, isOfflineAccessAsked: false }));
+
+    expect({ accessType: url.searchParams.get('access_type'), prompt: url.searchParams.get('prompt') }).toEqual({ accessType: null, prompt: null });
+  });
+});
