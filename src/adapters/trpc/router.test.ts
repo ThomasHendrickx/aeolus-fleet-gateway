@@ -341,7 +341,7 @@ function aContext(cookie: string | undefined, crewToken?: string): {
     connect: unused,
     approveParty: (input) => {
       approvals.push(input);
-      return Promise.resolve(ok({ name: input.name, kind: 'mcpServer' as const, url: input.url, credentialKind: input.credential.kind, ownerShipId: input.ownerShipId, concurrencyLimit: input.concurrencyLimit, state: 'crewed' as const, proxyShipId: null }));
+      return Promise.resolve(ok({ name: input.name, kind: 'mcpServer' as const, url: input.url, credentialKind: input.credential.kind, ownerShipId: input.ownerShipId, concurrencyLimit: input.concurrencyLimit, signInScopes: null, state: 'crewed' as const, proxyShipId: null }));
     },
     addSignInServer: unused,
     readSignIn: unused,
@@ -1924,7 +1924,7 @@ describe('supplied outside OAuth clients through the API', () => {
     const additions: unknown[] = [];
     context.addSignInServer = (input) => {
       additions.push(input);
-      return Promise.resolve(ok({ name: input.name, kind: 'mcpServer', url: input.url, credentialKind: 'personSignIn', state: 'crewed', proxyShipId: null, ownerShipId: OWNER, concurrencyLimit: 4 }));
+      return Promise.resolve(ok({ name: input.name, kind: 'mcpServer', url: input.url, credentialKind: 'personSignIn', state: 'crewed', proxyShipId: null, ownerShipId: OWNER, concurrencyLimit: 4, signInScopes: null }));
     };
     const client = { source: 'fixed' as const, clientId: 'dedicated', clientSecret: 'secret', tokenEndpointAuthMethod: 'client_secret_basic' as const };
     const result = await gatewayRouter.createCaller(context).parties.approve({ ...approval, credential: { kind: 'personSignIn', client } });
@@ -1971,7 +1971,7 @@ describe('plain gateway URL clients through the API', () => {
     const additions: unknown[] = [];
     context.addSignInServer = (input) => {
       additions.push(input);
-      return Promise.resolve(ok({ name: input.name, kind: 'mcpServer', url: input.url, credentialKind: 'personSignIn', state: 'crewed', proxyShipId: null, ownerShipId: OWNER, concurrencyLimit: 4 }));
+      return Promise.resolve(ok({ name: input.name, kind: 'mcpServer', url: input.url, credentialKind: 'personSignIn', state: 'crewed', proxyShipId: null, ownerShipId: OWNER, concurrencyLimit: 4, signInScopes: null }));
     };
     await gatewayRouter.createCaller(context).parties.approve({ ...approval, credential: { kind: 'personSignIn', client: { source: 'url', mode: 'plain' } } });
     expect(additions).toMatchObject([{ client: { source: 'url', mode: 'plain' }, operatorFleetId: FLEET }]);
@@ -1982,7 +1982,7 @@ describe('plain gateway URL clients through the API', () => {
     const additions: unknown[] = [];
     context.addSignInServer = (input) => {
       additions.push(input);
-      return Promise.resolve(ok({ name: input.name, kind: 'mcpServer', url: input.url, credentialKind: 'personSignIn', state: 'crewed', proxyShipId: null, ownerShipId: OWNER, concurrencyLimit: 4 }));
+      return Promise.resolve(ok({ name: input.name, kind: 'mcpServer', url: input.url, credentialKind: 'personSignIn', state: 'crewed', proxyShipId: null, ownerShipId: OWNER, concurrencyLimit: 4, signInScopes: null }));
     };
     await gatewayRouter.createCaller(context).parties.approve({ ...approval, credential: { kind: 'personSignIn', client: { source: 'url', mode: 'document' } } });
     expect(additions).toMatchObject([{ client: { source: 'url', mode: 'document' }, operatorFleetId: FLEET }]);
@@ -2391,7 +2391,7 @@ describe("a person adding a server reads its sign-in through the gateway's API (
     const additions: unknown[] = [];
     context.addSignInServer = (input) => {
       additions.push(input);
-      return Promise.resolve(ok({ name: input.name, kind: 'mcpServer', url: input.url, credentialKind: 'personSignIn', state: 'crewed', proxyShipId: null, ownerShipId: OWNER, concurrencyLimit: 4 }));
+      return Promise.resolve(ok({ name: input.name, kind: 'mcpServer', url: input.url, credentialKind: 'personSignIn', state: 'crewed', proxyShipId: null, ownerShipId: OWNER, concurrencyLimit: 4, signInScopes: null }));
     };
     const client = { source: 'fixed' as const, clientId: 'client', clientSecret: null, clientSecretDraftId: 'a-draft', tokenEndpointAuthMethod: 'client_secret_post' as const };
 
