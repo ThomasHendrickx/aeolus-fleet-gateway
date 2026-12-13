@@ -10,6 +10,11 @@ function scopesCounted(count: number): string {
   return count === 1 ? '1 scope' : `${String(count)} scopes`;
 }
 
+/** What a sign-in that asks the service for offline access says of it (oauth-fixed-clients Q4). */
+export function lastingSignInOf(provider: string): string {
+  return `Lasting sign-in: the gateway also asks ${provider} for offline access, so a sign-in refreshes past the first hour.`;
+}
+
 /**
  * The scopes each person's sign-in asks for, kept from the server's list
  * (decision 0067, oauth-fixed-clients Q3): a box per scope, every one kept at
@@ -45,7 +50,7 @@ export function SignInScopesField({ scopes, kept, provider, isOfflineAccessAsked
       </div>
       <p className="text-caption text-muted-foreground" aria-live="polite">
         {keptInOrder.length} of {scopes.length} kept.{list.start === null ? null : ` Scopes start with ${list.start}.`}
-        {isOfflineAccessAsked ? ` Lasting sign-in: the gateway also asks ${provider} for offline access, so a sign-in refreshes past the first hour.` : null}
+        {isOfflineAccessAsked ? ` ${lastingSignInOf(provider)}` : null}
       </p>
     </fieldset>
   );

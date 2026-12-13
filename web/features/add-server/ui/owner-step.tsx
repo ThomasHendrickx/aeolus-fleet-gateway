@@ -37,10 +37,13 @@ function clientSummaryOf(fields: Readonly<Record<string, string>>): ReactNode {
   }
 }
 
-/** What each person's sign-in asks for, summed up: the scopes kept of the server's list, and offline access where Google is asked for it (Q3, Q4); none when the server names no scopes. */
+/** What each person's sign-in asks for, summed up: the scopes kept of the server's list, and offline access where Google is asked for it (Q3, Q4); only offline access, or nothing, when the server names no scopes. */
 function asksForOf(fields: Readonly<Record<string, string>>, offer: SignInOffer | undefined): string | null {
-  if (offer === undefined || offer.scopes.length === 0) {
+  if (offer === undefined) {
     return null;
+  }
+  if (offer.scopes.length === 0) {
+    return offer.isOfflineAccessAsked ? 'offline access' : null;
   }
   const sent = fields[SIGN_IN_SCOPES_FIELD];
   const kept = sent === undefined ? offer.scopes.length : sent.split(' ').filter((scope) => scope !== '').length;

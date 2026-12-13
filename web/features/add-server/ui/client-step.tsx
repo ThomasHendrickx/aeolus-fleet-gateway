@@ -4,7 +4,7 @@ import { useState } from 'react';
 
 import { FLEET_FIELD } from '../../forms/form-state';
 import { BUTTONS, COMPACT_CARD, TOUCH_ACTION } from '../../forms/ui/look';
-import { SignInScopesField } from '../../forms/ui/sign-in-scopes-field';
+import { lastingSignInOf, SignInScopesField } from '../../forms/ui/sign-in-scopes-field';
 import { SubmitButton } from '../../forms/ui/submit-button';
 import type { AddServerState } from '../next-step';
 import { clientRefusalTextOf, type AuthMethod } from '../services/client-refusal';
@@ -59,7 +59,10 @@ export function ClientStep({ state, action, onBack, fleetId, redirectUri }: { st
         {chosen === 'fixed' ? <SuppliedClientFields fields={fields} offer={offer} provider={provider} redirectUri={redirectUri} refusal={refusal} /> : null}
         {chosen === 'url' ? <UrlClientFields fields={fields} redirectUri={redirectUri} isModeInvalid={refusal?.field === 'urlMode'} /> : null}
         {chosen === 'automatic' ? <p className="text-muted-foreground">The gateway registers a client of its own for this server when you add it.</p> : null}
-        {offer.scopes.length === 0 ? null : (
+        {offer.scopes.length === 0 ? (
+          // Google is asked for offline access even where it names no scopes to keep (Q4).
+          offer.isOfflineAccessAsked ? <p className="text-caption text-muted-foreground">{lastingSignInOf(provider.name)}</p> : null
+        ) : (
           <div className="border-t border-border pt-3.5">
             <SignInScopesField scopes={offer.scopes} kept={keptOf(fields, offer.scopes)} provider={provider.name} isOfflineAccessAsked={offer.isOfflineAccessAsked} name={SIGN_IN_SCOPES_FIELD} />
           </div>
