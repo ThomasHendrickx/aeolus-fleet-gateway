@@ -114,6 +114,8 @@ export interface DiscoveredSignIn {
   readonly codeChallengeMethods: readonly string[];
   /** The scopes the authorization server lists. */
   readonly serverScopes: readonly string[];
+  /** The scopes the issuer's OpenID metadata lists, read only when the authorization server lists none (Q5). */
+  readonly openIdScopes: readonly string[];
 }
 
 /**
@@ -141,4 +143,27 @@ export interface AuthorizationServers {
   discover(serverUrl: string): Promise<Result<DiscoveredSignIn, DiscoveryFailure>>;
   /** Registers a confidential client for the authorization code flow; the server's own error when it refuses or does not answer. */
   register(registrationEndpoint: string, client: { clientName: string; redirectUri: string; scope: string }): Promise<Result<RegisteredClient, { readonly reason: string }>>;
+}
+
+/** A supplied client's secret kept between the client and owner steps of adding a server, for the fleet, the server and the client id it was entered for. */
+export interface SuppliedClientSecret {
+  readonly fleetId: FleetId;
+  readonly url: string;
+  readonly clientId: string;
+  readonly clientSecret: string;
+  readonly expiresAt: Date;
+}
+
+/**
+ * Outbound port: supplied client secrets the gateway keeps between the
+ * client and owner steps (oauth-fixed-clients Q1), so the browser holds
+ * only an opaque id, never the secret in any form. A draft ends when the
+ * server is added, or expires.
+ */
+export interface ClientSecretDrafts {
+  /** Keeps the draft, removing those expired at the time given, and answers the unguessable id the form refers to it by. */
+  keep(draft: SuppliedClientSecret, at: Date): Promise<string>;
+  /** The draft an id names in the fleet, while it has not expired at the time given. */
+  find(fleetId: FleetId, draft: { draftId: string; at: Date }): Promise<SuppliedClientSecret | undefined>;
+  end(fleetId: FleetId, draftId: string): Promise<void>;
 }

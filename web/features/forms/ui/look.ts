@@ -15,6 +15,9 @@ export const BUTTONS = {
 /** A small button in the Compact look, beside a page's title. */
 export const SMALL_BUTTON = 'h-7 px-3 text-meta';
 
+/** A form's action at phone width, as Bridge's approved forms draw it: the touch height, growing across its row. */
+export const TOUCH_ACTION = 'max-sm:h-(--size-control-touch) max-sm:flex-1';
+
 export type ButtonKind = keyof typeof BUTTONS;
 
 export const INPUT = 'h-9 w-full rounded-md border border-input bg-background px-3 font-mono text-code';

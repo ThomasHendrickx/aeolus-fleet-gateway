@@ -39,6 +39,7 @@ import type { AddA2aClient, AddA2aClientRefusal } from '../../core/parties/add-a
 import type { AddA2aAgent, AddA2aAgentRefusal } from '../../core/parties/add-a2a-agent.js';
 import type { MarkA2aAgent, MarkA2aAgentRefusal } from '../../core/a2a-out/mark-a2a-agent.js';
 import type { AddSignInServer, AddSignInServerRefusal } from '../../core/parties/add-sign-in-server.js';
+import type { ReadSignIn } from '../../core/parties/read-sign-in.js';
 import type { ApprovedSignInPartyRefusal } from '../../core/party-grants/approved-sign-in-party.js';
 import type { EndAccountGrants } from '../../core/party-grants/end-account-grants.js';
 import type { ListGrants } from '../../core/party-grants/list-grants.js';
@@ -164,6 +165,8 @@ export interface Context {
   connect: Connect;
   approveParty: ApproveParty;
   addSignInServer: AddSignInServer;
+  /** What an outside server's sign-in offers, read before its client is chosen (oauth-fixed-clients Q7). */
+  readSignIn: ReadSignIn;
   /** A person's own sign-in to an outside MCP server where each person signs in (decision 0067). */
   partySignIn: { redirectUri: string; start: StartPartySignIn; readOwn: ReadOwnGrant; removeOwn: RemoveOwnGrant; list: ListGrants; remove: RemoveGrant };
   addClientParty: AddClientParty;
@@ -489,6 +492,37 @@ const ADD_SIGN_IN_SERVER_CODES = {
   REGISTRATION_REFUSED: 'BAD_GATEWAY',
 } as const satisfies Record<AddSignInServerRefusal['kind'], TRPCError['code']>;
 
+/** The refusals of reading a server's sign-in, as the API states them: a server whose sign-in is not found answers NOT_FOUND, apart from a check it failed. */
+const READ_SIGN_IN_CODES = {
+  OUTSIDE_PARTIES_OFF: 'PRECONDITION_FAILED',
+  SERVER_UNREACHABLE: 'BAD_GATEWAY',
+  NO_AUTHORIZATION_SERVER: 'NOT_FOUND',
+  SIGN_IN_CHECK_FAILED: 'BAD_REQUEST',
+} as const satisfies Record<Extract<Awaited<ReturnType<ReadSignIn>>, { isOk: false }>['error']['kind'], TRPCError['code']>;
+
+const AUTH_METHOD_SCHEMA = z.enum(['none', 'client_secret_post', 'client_secret_basic']);
+
+/** What a server's sign-in offers, and why a chosen client does not fit it, as the API states them. */
+const readSignInOutputSchema = z.object({
+  offer: z.object({
+    issuer: z.string(),
+    isAutomaticOffered: z.boolean(),
+    hasRegistrationEndpoint: z.boolean(),
+    suppliedMethods: z.array(AUTH_METHOD_SCHEMA).readonly(),
+    isUrlOffered: z.boolean(),
+    isUrlDocumentOffered: z.boolean(),
+    fits: z.enum(['automatic', 'fixed', 'url']),
+  }),
+  clientRefusal: z
+    .discriminatedUnion('kind', [
+      z.object({ kind: z.enum(['noDynamicRegistration', 'noFormSecretRegistration', 'noClientId', 'noClientSecret', 'secretForPublicClient', 'urlNotStated', 'documentNotStated']) }),
+      z.object({ kind: z.literal('methodNotStated'), stated: z.array(AUTH_METHOD_SCHEMA).readonly() }),
+    ])
+    .nullable(),
+  /** The draft a fitting supplied client's secret is kept in for adding the server: the secret is never answered back. */
+  clientSecretDraftId: z.string().nullable(),
+});
+
 const CHECK_CODES = {
   OUTSIDE_PARTIES_OFF: 'PRECONDITION_FAILED',
   SERVER_UNREACHABLE: 'BAD_GATEWAY',
@@ -579,6 +613,9 @@ const credentialInputSchema = z.discriminatedUnion('kind', [
  * vault's, or each person signing in, for which the gateway registers the
  * party's client itself (decision 0067).
  */
+/** A draft id is 43 characters; a little room, and no more. */
+const CLIENT_SECRET_DRAFT_ID_MAX_LENGTH = 64;
+
 const signInClientChoiceSchema = z.discriminatedUnion('source', [
   z.strictObject({ source: z.literal('automatic') }),
   z.strictObject({ source: z.literal('url'), mode: z.enum(['plain', 'document']) }),
@@ -586,6 +623,8 @@ const signInClientChoiceSchema = z.discriminatedUnion('source', [
     source: z.literal('fixed'),
     clientId: z.string().min(1),
     clientSecret: z.string().nullable(),
+    /** The draft the client step kept the secret in, in the secret's place (oauth-fixed-clients Q1). */
+    clientSecretDraftId: z.string().min(1).max(CLIENT_SECRET_DRAFT_ID_MAX_LENGTH).optional(),
     tokenEndpointAuthMethod: z.enum(['none', 'client_secret_post', 'client_secret_basic']),
   }),
 ]);
@@ -973,6 +1012,23 @@ export const gatewayRouter = t.router({
           throw new TRPCError({ code: CHECK_CODES[checked.error.kind], message: checked.error.message });
         }
         return checked.value;
+      }),
+    /**
+     * An actor holding fleet:manage reads the sign-in of a server where each
+     * person signs in, before choosing its OAuth client (oauth-fixed-clients
+     * Q7): what it offers, and why a chosen client does not fit. The gateway
+     * keeps and registers nothing. A mutation, so a client secret travels in
+     * the body, never in a URL.
+     */
+    readSignIn: managing(servedProcedure)
+      .input(z.strictObject({ url: z.url({ protocol: /^https?$/ }), client: signInClientChoiceSchema.optional() }))
+      .output(readSignInOutputSchema)
+      .mutation(async ({ ctx, input }) => {
+        const read = await ctx.readSignIn({ fleetId: ctx.fleetId, url: input.url, ...(input.client === undefined ? {} : { client: input.client }) });
+        if (!read.isOk) {
+          throw new TRPCError({ code: READ_SIGN_IN_CODES[read.error.kind], message: read.error.message });
+        }
+        return read.value;
       }),
     /**
      * argo approves an outside MCP server as a party: the gateway commissions

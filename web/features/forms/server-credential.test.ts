@@ -37,6 +37,12 @@ describe("a new outside MCP server's credential, as the add page sends it (decis
 });
 
 
+describe('a supplied client secret the gateway kept as a draft (oauth-fixed-clients Q1)', () => {
+  it("sends the draft's id in place of the secret, the secret never sent", () => {
+    expect(addedServerCredentialOf({ ...TYPED, credentialKind: 'personSignIn', signInClientSource: 'fixed', signInClientId: 'dedicated', signInClientSecretDraft: 'a-draft-id', signInClientAuthMethod: 'client_secret_post' })).toEqual({ kind: 'personSignIn', client: { source: 'fixed', clientId: 'dedicated', clientSecret: null, clientSecretDraftId: 'a-draft-id', tokenEndpointAuthMethod: 'client_secret_post' } });
+  });
+});
+
 describe('the supplied sign-in client form', () => {
   it.each(['none', 'client_secret_post', 'client_secret_basic'])('carries the explicitly selected %s method', (tokenEndpointAuthMethod) => {
     expect(addedServerCredentialOf({ ...TYPED, credentialKind: 'personSignIn', signInClientSource: 'fixed', signInClientId: 'dedicated', signInClientSecret: 'secret', signInClientAuthMethod: tokenEndpointAuthMethod })).toEqual({ kind: 'personSignIn', client: { source: 'fixed', clientId: 'dedicated', clientSecret: tokenEndpointAuthMethod === 'none' ? null : 'secret', tokenEndpointAuthMethod } });

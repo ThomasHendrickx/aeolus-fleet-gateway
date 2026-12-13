@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { FLEET_ID, SHIP_ID, memoryConnectionStore } from '../../../test/support/fleet-fakes.js';
 import { plainHasher } from '../../../test/support/memory-installation.js';
-import { ATTIO_SIGN_IN, OWNER_SHIP_ID, PROXY_SHIP_ID, fakeAuthorizationServers, fakeProxyShipFleet, memoryPartyStore } from '../../../test/support/party-fakes.js';
+import { ATTIO_SIGN_IN, GOOGLE_CALENDAR_SIGN_IN, memoryClientSecretDrafts, OWNER_SHIP_ID, PROXY_SHIP_ID, fakeAuthorizationServers, fakeProxyShipFleet, memoryPartyStore } from '../../../test/support/party-fakes.js';
 import type { PartySignIns } from '../party-grants/ports.js';
 import { err, ok } from '../shared/result.js';
 import { createAddSignInServer } from './add-sign-in-server.js';
@@ -24,6 +24,7 @@ const signIns: Pick<PartySignIns, 'deleteClient'> = { deleteClient: (client) => 
 let fleet: ReturnType<typeof fakeProxyShipFleet>;
 let parties: ReturnType<typeof memoryPartyStore>;
 let connections: ReturnType<typeof memoryConnectionStore>;
+let drafts: ReturnType<typeof memoryClientSecretDrafts>;
 
 beforeEach(async () => {
   allocatedUrls = 0;
@@ -32,13 +33,14 @@ beforeEach(async () => {
   fleet = fakeProxyShipFleet();
   parties = memoryPartyStore();
   connections = memoryConnectionStore();
+  drafts = memoryClientSecretDrafts();
   await connections.save({ fleetId: FLEET_ID, shipId: SHIP_ID, name: 'gateway', crewToken: 'aeolus_ct_v1_gateway', crewedAt: AT });
 });
 
 function adding(servers: AuthorizationServers, isServing = true) {
   const servesOutsideParties = () => Promise.resolve(isServing);
   const approveParty = createApproveParty({ connections, parties, door: fleet.door, hasher: plainHasher, servesOutsideParties, clock: { now: () => AT } });
-  return createAddSignInServer({ approveParty, parties, servers, signIns, servesOutsideParties, redirectUri: REDIRECT_URI, newUrlClientId: () => `https://gateway.example.com/outside-oauth/clients/opaque-${String(++allocatedUrls)}` });
+  return createAddSignInServer({ approveParty, parties, servers, signIns, servesOutsideParties, drafts, clock: { now: () => AT }, redirectUri: REDIRECT_URI, newUrlClientId: () => `https://gateway.example.com/outside-oauth/clients/opaque-${String(++allocatedUrls)}` });
 }
 
 function anAddition(overrides: Partial<Parameters<ReturnType<typeof adding>>[0]> = {}): Parameters<ReturnType<typeof adding>>[0] {
@@ -102,10 +104,10 @@ describe('an approver adds an outside MCP server where each person signs in (dec
     expect({ registered: attio.registered, commissioned: fleet.state.commissioned, parties: parties.held.size }).toEqual({ registered: [], commissioned: [], parties: 0 });
   });
 
-  it('is refused when the server offers no dynamic registration, keeping nothing', async () => {
+  it('is refused when the server offers no dynamic registration, naming the other choices and keeping nothing (Q7)', async () => {
     const attio = fakeAuthorizationServers(ok({ ...ATTIO_SIGN_IN, registrationEndpoint: null }));
 
-    await expect(adding(attio.servers)(anAddition())).resolves.toMatchObject({ isOk: false, error: { kind: 'NO_DYNAMIC_REGISTRATION' } });
+    await expect(adding(attio.servers)(anAddition())).resolves.toMatchObject({ isOk: false, error: { kind: 'NO_DYNAMIC_REGISTRATION', message: 'The authorization server https://app.attio.com offers no dynamic registration: choose a supplied client or a gateway URL' } });
     expect({ commissioned: fleet.state.commissioned, parties: parties.held.size }).toEqual({ commissioned: [], parties: 0 });
   });
 
@@ -133,13 +135,12 @@ describe('an approver adds an outside MCP server where each person signs in (dec
     expect(parties.held.size).toBe(0);
   });
 
-  it("is refused with the server's error when it refuses the registration, keeping nothing", async () => {
+  it("is refused with the server's error when it refuses the registration, naming the other choices and keeping nothing (section 6, U4)", async () => {
     const attio = fakeAuthorizationServers(ok(ATTIO_SIGN_IN), err({ reason: 'invalid_redirect_uri' }));
 
     const added = await adding(attio.servers)(anAddition());
 
-    expect(added).toMatchObject({ isOk: false, error: { kind: 'REGISTRATION_REFUSED' } });
-    expect(!added.isOk && added.error.message).toContain('invalid_redirect_uri');
+    expect(added).toMatchObject({ isOk: false, error: { kind: 'REGISTRATION_REFUSED', message: 'The authorization server https://app.attio.com refused the registration: invalid_redirect_uri. Go back to the client and choose a supplied client or a gateway URL.' } });
     expect({ commissioned: fleet.state.commissioned, parties: parties.held.size }).toEqual({ commissioned: [], parties: 0 });
   });
 
@@ -197,6 +198,14 @@ describe("the outside scopes a person's sign-in asks for (Q8)", () => {
     await adding(attio.servers)(anAddition());
 
     expect(attio.registered[0]?.scope).toBe('mcp records');
+  });
+
+  it("adds openid and email from the issuer's OpenID metadata when its authorization server metadata lists no scopes, as Google's (Q5)", async () => {
+    const google = fakeAuthorizationServers(ok(GOOGLE_CALENDAR_SIGN_IN));
+
+    await adding(google.servers)(anAddition({ name: 'google-calendar', client: { source: 'fixed', clientId: '1234567890-abc.apps.googleusercontent.com', clientSecret: 'a-secret', tokenEndpointAuthMethod: 'client_secret_post' } }));
+
+    await expect(parties.find(FLEET_ID, 'google-calendar')).resolves.toMatchObject({ credential: { client: { scope: 'https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events openid email' } } });
   });
 });
 
@@ -445,5 +454,48 @@ describe('adding a gateway URL client with a client metadata document (decision 
     const attio = fakeAuthorizationServers(ok(advertised));
     await expect(adding(attio.servers)(anAddition({ client }))).resolves.toMatchObject({ isOk: false, error: { kind: 'COMMISSION_REFUSED' } });
     expect({ parties: parties.held.size, deleted: deletedClients }).toEqual({ parties: 0, deleted: [] });
+  });
+});
+
+
+describe('a supplied client secret kept as a draft between the client and owner steps (oauth-fixed-clients Q1)', () => {
+  const GOOGLE_URL = 'https://calendarmcp.googleapis.com/mcp/v1';
+  const CLIENT_ID = '1234567890-abc.apps.googleusercontent.com';
+  const drafted = (draftId: string) => ({ source: 'fixed' as const, clientId: CLIENT_ID, clientSecret: null, clientSecretDraftId: draftId, tokenEndpointAuthMethod: 'client_secret_post' as const });
+  const aDraft = (overrides: Partial<Parameters<typeof drafts.keep>[0]> = {}) => drafts.keep({ fleetId: FLEET_ID, url: GOOGLE_URL, clientId: CLIENT_ID, clientSecret: 'a-secret', expiresAt: new Date(AT.getTime() + 1), ...overrides }, AT);
+
+  it('keeps the secret the draft holds as the client secret, and ends the draft', async () => {
+    const google = fakeAuthorizationServers(ok(GOOGLE_CALENDAR_SIGN_IN));
+
+    await expect(adding(google.servers)(anAddition({ name: 'google-calendar', url: GOOGLE_URL, client: drafted(await aDraft()) }))).resolves.toMatchObject({ isOk: true });
+    await expect(parties.find(FLEET_ID, 'google-calendar')).resolves.toMatchObject({ credential: { client: { source: 'fixed', clientId: CLIENT_ID, clientSecret: 'a-secret', tokenEndpointAuthMethod: 'client_secret_post' } } });
+    expect(drafts.held.size).toBe(0);
+  });
+
+  it.each([
+    ['another fleet', { fleetId: OTHER_FLEET_ID }],
+    ['another server', { url: 'https://other.example/mcp' }],
+    ['another client id', { clientId: 'another-client' }],
+    ['expired', { expiresAt: AT }],
+  ])('refuses a draft for %s, keeping nothing', async (_reason, overrides) => {
+    const google = fakeAuthorizationServers(ok(GOOGLE_CALENDAR_SIGN_IN));
+
+    await expect(adding(google.servers)(anAddition({ name: 'google-calendar', url: GOOGLE_URL, client: drafted(await aDraft(overrides)) }))).resolves.toMatchObject({ isOk: false, error: { kind: 'SIGN_IN_CHECK_FAILED', message: 'The client secret is no longer held: go back to the client and enter it again.' } });
+    expect(parties.held.size).toBe(0);
+  });
+
+  it('refuses a draft id the gateway does not hold, keeping nothing', async () => {
+    const google = fakeAuthorizationServers(ok(GOOGLE_CALENDAR_SIGN_IN));
+
+    await expect(adding(google.servers)(anAddition({ name: 'google-calendar', url: GOOGLE_URL, client: drafted('unknown') }))).resolves.toMatchObject({ isOk: false, error: { kind: 'SIGN_IN_CHECK_FAILED', message: 'The client secret is no longer held: go back to the client and enter it again.' } });
+    expect(parties.held.size).toBe(0);
+  });
+
+  it('keeps the draft while adding the server is refused, so the person can try again', async () => {
+    const google = fakeAuthorizationServers(ok({ ...GOOGLE_CALENDAR_SIGN_IN, tokenEndpointAuthMethods: ['client_secret_basic'] }));
+    const draftId = await aDraft();
+
+    await expect(adding(google.servers)(anAddition({ name: 'google-calendar', url: GOOGLE_URL, client: drafted(draftId) }))).resolves.toMatchObject({ isOk: false, error: { kind: 'SIGN_IN_CHECK_FAILED' } });
+    expect(drafts.held.has(draftId)).toBe(true);
   });
 });

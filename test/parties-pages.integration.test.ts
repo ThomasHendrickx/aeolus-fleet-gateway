@@ -145,6 +145,17 @@ describe('the parties pages, as the account signed in', () => {
     expect({ isRefused: answer.includes('role="alert"'), isAddressKept: answer.includes('value="http://127.0.0.1:9/mcp"') }).toEqual({ isRefused: true, isAddressKept: true });
   }, 60_000);
 
+  it("reads a sign-in server's sign-in from the address step with Next, and shows its refusal on that step with the address kept (oauth-fixed-clients Q7)", async () => {
+    const page = await (await fetch(`${address}/outside-parties/add?fleet=${FLEET}`, { headers: PAGE })).text();
+    const form = hiddenFieldsOf(page, 'add-server-address');
+    form.append('url', 'http://127.0.0.1:9/mcp');
+    form.append('credentialKind', 'personSignIn');
+
+    const answer = await (await fetch(`${address}/outside-parties/add?fleet=${FLEET}`, { method: 'POST', headers: { ...PAGE, origin: address }, body: form })).text();
+
+    expect({ isRefused: answer.includes('role="alert"'), isAddressKept: answer.includes('value="http://127.0.0.1:9/mcp"'), isAddressStep: answer.includes('data-testid="add-server-address"') }).toEqual({ isRefused: true, isAddressKept: true, isAddressStep: true });
+  }, 60_000);
+
   it('offers No credential for a server on the add page and the Parties page (aeolus-fleet#1153)', async () => {
     const bodies = await Promise.all(['/outside-parties/add', '/parties'].map(async (path) => (await fetch(`${address}${path}?fleet=${FLEET}`, { headers: PAGE })).text()));
 

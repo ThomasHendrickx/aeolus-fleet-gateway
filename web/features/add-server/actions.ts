@@ -16,51 +16,20 @@ import { redirect } from 'next/navigation';
 import { inFleet } from '../../lib/gateway-api/page-account';
 import { refusalMessageOf, requestApi } from '../../lib/gateway-api/page-api';
 import { FLEET_FIELD, fieldOf, fieldsOf } from '../forms/form-state';
-import { addedServerCredentialOf, SIGN_IN_CREDENTIAL } from '../forms/server-credential';
-import type { OwnerChoice } from '../forms/ui/owner-field';
+import { SIGN_IN_CREDENTIAL } from '../forms/server-credential';
 import { partyPath } from '../outside-parties/paths';
+import { credentialOf, nextForSignIn, type AddServerState } from './next-step';
 import { toolChoiceOf } from './tool-choice';
-
-/** The tools a server answered the check with. */
-export interface CheckedTool {
-  name: string;
-  description?: string | undefined;
-  isReadOnly: boolean;
-}
-
-/**
- * Where adding a server stands: the address step, or the owner step after
- * the check answered its tools, with the ships its owner may be picked
- * from. A server where each person signs in has no tools before someone
- * signs in: null. The address and credential travel on in the fields, as
- * the browser sent them.
- */
-export type AddServerState =
-  | { step: 'address'; fields: Record<string, string>; refusal?: string }
-  | { step: 'owner'; fields: Record<string, string>; tools: CheckedTool[] | null; owners: OwnerChoice[]; requestId: string };
-
-function credentialOf(form: FormData) {
-  return addedServerCredentialOf({
-    credentialKind: fieldOf(form, 'credentialKind'),
-    token: fieldOf(form, 'token'),
-    clientId: fieldOf(form, 'clientId'),
-    clientSecret: fieldOf(form, 'clientSecret'),
-    issuer: fieldOf(form, 'issuer'),
-    scope: fieldOf(form, 'scope'),
-    signInClientSource: fieldOf(form, 'signInClientSource'),
-    signInClientId: fieldOf(form, 'signInClientId'),
-    signInClientSecret: fieldOf(form, 'signInClientSecret'),
-    signInClientAuthMethod: fieldOf(form, 'signInClientAuthMethod'),
-    signInClientUrlMode: fieldOf(form, 'signInClientUrlMode'),
-  });
-}
 
 export async function checkServer(_previous: AddServerState, form: FormData): Promise<AddServerState> {
   const fields = fieldsOf(form);
   const api = await requestApi(fieldOf(form, FLEET_FIELD));
   const credential = credentialOf(form);
+  if (credential.kind === SIGN_IN_CREDENTIAL.kind) {
+    return nextForSignIn(api, form);
+  }
   try {
-    const tools = credential.kind === SIGN_IN_CREDENTIAL.kind ? null : (await api.parties.check.mutate({ url: fieldOf(form, 'url'), credential })).tools;
+    const tools = (await api.parties.check.mutate({ url: fieldOf(form, 'url'), credential })).tools;
     const owners = await api.parties.ownerChoices.query();
     return { step: 'owner', fields, tools, owners, requestId: randomUUID() };
   } catch (error) {

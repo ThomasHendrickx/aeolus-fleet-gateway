@@ -1,0 +1,65 @@
+'use client';
+
+import { useState } from 'react';
+
+import { FLEET_FIELD } from '../../forms/form-state';
+import { BUTTONS, COMPACT_CARD, TOUCH_ACTION } from '../../forms/ui/look';
+import { SubmitButton } from '../../forms/ui/submit-button';
+import type { AddServerState } from '../next-step';
+import { clientRefusalTextOf, type AuthMethod } from '../services/client-refusal';
+import { signInProviderOf } from '../services/sign-in-provider';
+import { CLIENT_STEP, SIGN_IN_STEPS } from '../steps';
+import { ClientChoices, type ClientSource } from './client-choices';
+import { Refused } from './refused';
+import { SignInOffers } from './sign-in-offers';
+import { Steps } from './steps';
+import { SuppliedClientFields } from './supplied-client-fields';
+import { UrlClientFields } from './url-client-fields';
+
+function sourceOf(sent: string | undefined): ClientSource | null {
+  return sent === 'automatic' || sent === 'fixed' || sent === 'url' ? sent : null;
+}
+
+function methodOf(sent: string | undefined): AuthMethod | null {
+  return sent === 'none' || sent === 'client_secret_post' || sent === 'client_secret_basic' ? sent : null;
+}
+
+/**
+ * The client step of a server where each person signs in
+ * (oauth-fixed-clients Q7): what its sign-in offers, the OAuth client
+ * choices with the fitting one suggested and none chosen for the person
+ * (decision 0074), then the chosen client's fields. Next checks the choice
+ * against the sign-in and says a refusal in place, keeping what was entered.
+ */
+export function ClientStep({ state, action, onBack, fleetId, redirectUri }: { state: Extract<AddServerState, { step: 'client' }>; action: (form: FormData) => void; onBack: () => void; fleetId: string; redirectUri: string }) {
+  const { fields, offer } = state;
+  const [chosen, setChosen] = useState<ClientSource | null>(sourceOf(fields.signInClientSource));
+  const provider = signInProviderOf(offer.issuer);
+  const refusal = state.refusal === undefined ? null : clientRefusalTextOf(state.refusal, { issuer: offer.issuer, method: methodOf(fields.signInClientAuthMethod) });
+  return (
+    <>
+      <Steps names={SIGN_IN_STEPS} at={1} />
+      <form action={action} className={`${COMPACT_CARD} grid gap-3.5`} data-testid="add-server-client">
+        <input type="hidden" name={FLEET_FIELD} value={fleetId} />
+        <input type="hidden" name="step" value={CLIENT_STEP} />
+        <input type="hidden" name="url" value={fields.url ?? ''} />
+        <input type="hidden" name="credentialKind" value={fields.credentialKind ?? ''} />
+        <p className="font-mono break-all text-muted-foreground">{fields.url}</p>
+        <Refused refusal={refusal?.title ?? state.message} description={refusal?.description} />
+        {refusal === null ? <SignInOffers offer={offer} provider={provider} /> : null}
+        <ClientChoices offer={offer} chosen={chosen} isInvalid={refusal?.field === 'source'} onChoose={setChosen} />
+        {chosen === 'fixed' ? <SuppliedClientFields fields={fields} offer={offer} provider={provider} redirectUri={redirectUri} refusal={refusal} /> : null}
+        {chosen === 'url' ? <UrlClientFields fields={fields} redirectUri={redirectUri} isModeInvalid={refusal?.field === 'urlMode'} /> : null}
+        {chosen === 'automatic' ? <p className="text-muted-foreground">The gateway registers a client of its own for this server when you add it.</p> : null}
+        <div className="flex flex-wrap gap-2">
+          <SubmitButton pending="Checking the client…" testId="add-server-client-next" className={TOUCH_ACTION}>
+            Next
+          </SubmitButton>
+          <button type="button" className={`${BUTTONS.secondary} ${TOUCH_ACTION}`} onClick={onBack} data-testid="add-server-client-back">
+            Back to the address
+          </button>
+        </div>
+      </form>
+    </>
+  );
+}

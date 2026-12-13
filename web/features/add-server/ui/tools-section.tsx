@@ -5,7 +5,7 @@ import { Switch } from '@aeolus-fleet/ui';
 import { useState } from 'react';
 
 import { ToolRow } from '../../outside-parties/ui/tool-row';
-import type { CheckedTool } from '../actions';
+import type { CheckedTool } from '../next-step';
 import { TOOL_ON_FIELD, TOOL_SHOWN_FIELD } from '../tool-choice';
 
 /**

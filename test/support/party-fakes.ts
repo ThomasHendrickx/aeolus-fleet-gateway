@@ -3,7 +3,7 @@ import type { FleetId, ShipId, VerifiedFact } from '@aeolus-fleet/common';
 import type { FleetDoor, FleetRefusal } from '../../src/core/connection/ports.js';
 import type { Party } from '../../src/core/parties/party.js';
 import type { ActorCredential } from '../../src/core/actors/credential-of.js';
-import type { AuthorizationServers, DiscoveredSignIn, DiscoveryFailure, PartyStore, ProxyShipDoor, ProxyShipReads, ProxyShipsAsActor, ScopeRequirementsStore } from '../../src/core/parties/ports.js';
+import type { AuthorizationServers, ClientSecretDrafts, SuppliedClientSecret, DiscoveredSignIn, DiscoveryFailure, PartyStore, ProxyShipDoor, ProxyShipReads, ProxyShipsAsActor, ScopeRequirementsStore } from '../../src/core/parties/ports.js';
 import { changedRequirements, NO_SCOPE_REQUIREMENTS, type ScopeRequirements } from '../../src/core/parties/scope-requirements.js';
 import { err, ok, type Result } from '../../src/core/shared/result.js';
 import { FLEET_ID } from './fleet-fakes.js';
@@ -227,6 +227,26 @@ export const ATTIO_SIGN_IN: DiscoveredSignIn = {
   isIssuerInResponse: false,
   codeChallengeMethods: ['S256'],
   serverScopes: ['mcp', 'offline_access', 'openid'],
+  openIdScopes: [],
+};
+
+/** A sign-in shaped as Google Calendar's metadata (oauth-fixed-clients, 13 Dec): no dynamic registration, confidential clients only, no scopes in its RFC 8414 metadata, its OpenID metadata's beside them. */
+export const GOOGLE_CALENDAR_SIGN_IN: DiscoveredSignIn = {
+  tokenEndpointAuthMethods: ['client_secret_post', 'client_secret_basic'],
+  revocationEndpointAuthMethods: ['client_secret_basic'],
+  isClientIdMetadataDocumentSupported: false,
+  resource: 'https://calendarmcp.googleapis.com/mcp/v1',
+  challengeScope: null,
+  resourceScopes: ['https://www.googleapis.com/auth/calendar.readonly', 'https://www.googleapis.com/auth/calendar.events'],
+  issuer: 'https://accounts.google.com',
+  authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
+  tokenEndpoint: 'https://oauth2.googleapis.com/token',
+  registrationEndpoint: null,
+  revocationEndpoint: 'https://oauth2.googleapis.com/revoke',
+  isIssuerInResponse: true,
+  codeChallengeMethods: ['plain', 'S256'],
+  serverScopes: [],
+  openIdScopes: ['openid', 'email', 'profile'],
 };
 
 /** An authorization server double: answers the sign-in it is given, and registers a new client each time, counting them. */
@@ -243,4 +263,28 @@ export function fakeAuthorizationServers(discovered: Result<DiscoveredSignIn, Di
     },
   };
   return { servers, registered };
+}
+
+/** Client secret drafts in memory: each kept under the next id, in its fleet, found until it expires and ended once. */
+export function memoryClientSecretDrafts(): ClientSecretDrafts & { held: Map<string, SuppliedClientSecret> } {
+  const held = new Map<string, SuppliedClientSecret>();
+  return {
+    held,
+    keep: (draft, at) => {
+      for (const [id, kept] of held) {
+        if (kept.expiresAt.getTime() <= at.getTime()) held.delete(id);
+      }
+      const id = `draft-${String(held.size)}-${draft.clientId}`;
+      held.set(id, draft);
+      return Promise.resolve(id);
+    },
+    find: (fleetId, { draftId, at }) => {
+      const kept = held.get(draftId);
+      return Promise.resolve(kept?.fleetId === fleetId && kept.expiresAt.getTime() > at.getTime() ? kept : undefined);
+    },
+    end: (fleetId, draftId) => {
+      if (held.get(draftId)?.fleetId === fleetId) held.delete(draftId);
+      return Promise.resolve();
+    },
+  };
 }

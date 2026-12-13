@@ -808,3 +808,17 @@ model MeetingContribution {
   @@index([fleetId, shipId, isSeen, meetingId])
   @@map("meeting_contributions")
 }
+
+/// A supplied OAuth client's secret, kept between the client and owner steps of adding a server where each person signs in, so the browser holds only its id (oauth-fixed-clients Q1). Ended once the server is added; expired drafts are removed as new ones are kept.
+model ClientSecretDraft {
+  fleetId      String   @map("fleet_id")
+  draftId      String   @map("draft_id")
+  url          String
+  clientId     String   @map("client_id")
+  clientSecret String   @map("client_secret")
+  expiresAt    DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@id([fleetId, draftId])
+  @@index([expiresAt])
+  @@map("client_secret_drafts")
+}

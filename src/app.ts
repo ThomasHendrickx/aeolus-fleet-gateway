@@ -116,6 +116,7 @@ import { createCallTool } from './core/mcp-in/call-tool.js';
 import { createCollectReplies } from './core/mcp-in/collect-replies.js';
 import { createReadClientCall } from './core/mcp-in/read-client-call.js';
 import { createCallKeys } from './adapters/crypto/call-keys.js';
+import { createPrismaClientSecretDrafts } from './adapters/prisma/client-secret-drafts.js';
 import { createPrismaClientCalls } from './adapters/prisma/client-calls.js';
 import { createAuthenticateAccessToken } from './core/oauth/authenticate-access-token.js';
 import { oauthSecrets } from './adapters/crypto/oauth-secrets.js';
@@ -296,6 +297,7 @@ import { createIsServed } from './core/installation/served.js';
 import { createSetFleetEnabled } from './core/installation/set-fleet-enabled.js';
 import { createAuthenticateOperator } from './core/operator/authenticate-operator.js';
 import { createAddSignInServer } from './core/parties/add-sign-in-server.js';
+import { createReadSignIn } from './core/parties/read-sign-in.js';
 import { createApproveClientParty, createApproveParty, type ApproveClientParty, type ApproveParty } from './core/parties/approve-party.js';
 import { createAddClientParty } from './core/parties/add-client-party.js';
 import { createCrewParty, type CrewParty } from './core/parties/crew-party.js';
@@ -1170,6 +1172,8 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
     return decided;
   };
   // A person's own sign-in to a server where each person signs in (decision 0067), sent back to the redirect URI every party's client was registered with.
+  const authorizationServers = createAuthorizationServers();
+  const clientSecretDrafts = createPrismaClientSecretDrafts(prisma);
   const partySignInRedirectUri = `${issuer}${PARTY_SIGN_IN_DONE_PATH}`;
   const partySignInSeals = createPartySignInSeals(options.gatewaySecret);
   const partySignIn: Context['partySignIn'] = {
@@ -1206,7 +1210,8 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
     connect,
     approveParty,
     partySignIn,
-    addSignInServer: createAddSignInServer({ approveParty, parties, servers: createAuthorizationServers(), signIns: partySignIns, servesOutsideParties, redirectUri: partySignInRedirectUri, newUrlClientId: urlClientIdOf(issuer) }),
+    addSignInServer: createAddSignInServer({ approveParty, parties, servers: authorizationServers, signIns: partySignIns, servesOutsideParties, drafts: clientSecretDrafts, clock, redirectUri: partySignInRedirectUri, newUrlClientId: urlClientIdOf(issuer) }),
+    readSignIn: createReadSignIn({ servers: authorizationServers, servesOutsideParties, drafts: clientSecretDrafts, clock }),
     addClientParty: createAddClientParty({ parties, approveClientParty, clients: oauthClients, secrets: oauthSecrets }),
     addA2aClient,
     addA2aAgent,
