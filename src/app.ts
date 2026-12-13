@@ -4,6 +4,7 @@ import { createWakingClientCalls } from './core/mcp-in/waking-client-calls.js';
 import { createWatchGatewayShips } from './core/connection/watch-gateway-ships.js';
 import { createFleetEvents } from './adapters/fleet/fleet-events.js';
 import { createShipWakeups } from './adapters/fleet/ship-wakeups.js';
+import { createOneReceiveAtATimeDoor } from './core/people/one-receive-at-a-time-door.js';
 import { createRefreshingPersonDoor } from './core/people/refreshing-person-door.js';
 /**
  * The gateway wired to its own database and to the fleet's public API. Its
@@ -494,7 +495,7 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
   const personCrews = createPrismaPersonCrews(prisma);
   const inboxChanges = createPrismaInboxChanges(prisma);
   const personInboxWakes = createPersonInboxWakes({ crews: personCrews, changes: inboxChanges, whoami: (token) => door.person.whoami(token), request: wakeups.request });
-  const personDoor = createReadablePersonDoor(holdingDoor(createRefreshingPersonDoor(createRecordingMeetingDoor(door.person, { contributions: meetingContributions, changes: inboxChanges }), personInboxWakes.changed), { held: heldDeliveries, letGo: createPrismaLetGoDeliveries(prisma) }), { opened: storedOpenedDeliveries, replies: createPrismaUnreadableReplies(prisma), clock, refusedReply: (refusal) => { server.log.warn(refusal, 'the fleet refused the reply to an unreadable delivery'); } });
+  const personDoor = createReadablePersonDoor(holdingDoor(createRefreshingPersonDoor(createRecordingMeetingDoor(createOneReceiveAtATimeDoor(door.person), { contributions: meetingContributions, changes: inboxChanges }), personInboxWakes.changed), { held: heldDeliveries, letGo: createPrismaLetGoDeliveries(prisma) }), { opened: storedOpenedDeliveries, replies: createPrismaUnreadableReplies(prisma), clock, refusedReply: (refusal) => { server.log.warn(refusal, 'the fleet refused the reply to an unreadable delivery'); } });
   const readConnection = createReadConnection({ door, store: connections });
   // A fleet's connection as the gateway holds it, asking the fleet nothing: what a fleet that is off reads.
   const heldConnection: ReadConnection = async (fleetId) => {

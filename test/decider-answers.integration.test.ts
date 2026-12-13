@@ -163,7 +163,7 @@ describe('a question its asker withdrew once the Decider opened it in their chat
 
     const inbox = await mcp.callTool({ name: 'aeolus_inbox', arguments: {} });
     await mcp.close();
-    const read = z.object({ content: z.array(z.object({ text: z.string() })).nonempty() }).parse(inbox).content[0].text;
+    const [read] = z.object({ content: z.array(z.object({ text: z.string() })) }).parse(inbox).content.map(({ text }) => text);
 
     expect(read).toBe('Nothing waits for you.\nOpened and not answered or done yet: none.');
   });
