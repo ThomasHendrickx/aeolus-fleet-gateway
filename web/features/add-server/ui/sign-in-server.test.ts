@@ -83,6 +83,7 @@ describe('the address of a server where each person signs in (after-address)', (
 
     expect(markup).toContain('role="alert"');
     expect(textOf(markup)).toContain('No sign-in found at https://calendarmcp.googleapis.com The server named no authorization server, or its metadata did not answer. Check the address; nothing was added.');
+    expect(textOf(markup)).not.toContain('Next reads');
     expect(markup).toContain(`value="${GOOGLE_URL}"`);
   });
 });
@@ -153,12 +154,29 @@ describe("the client step: what the server's sign-in offers (after-client, Q7)",
   });
 });
 
+describe('the client step at phone width', () => {
+  it('gives Next and Back the touch height, growing across the row', () => {
+    const markup = clientStep();
+    const buttons = [...markup.matchAll(/<button[^>]*>/g)].map(([tag]) => tag).filter((tag) => tag.includes('add-server-client-next') || tag.includes('add-server-client-back'));
+
+    expect(buttons.map((tag) => tag.includes('max-sm:h-(--size-control-touch)') && tag.includes('max-sm:flex-1'))).toEqual([true, true]);
+  });
+});
+
 describe('the client step refuses a client that does not fit, in place (after-client-refused)', () => {
   const refused = () => clientStep({ fields: { ...SIGN_IN_FIELDS, signInClientSource: 'fixed', signInClientId: GOOGLE_CLIENT_ID, signInClientAuthMethod: 'none' }, refusal: { kind: 'methodNotStated', stated: ['client_secret_post', 'client_secret_basic'] } });
 
   it('says why and what to do', () => {
     expect(refused()).toContain('role="alert"');
     expect(textOf(refused())).toContain('Google does not accept Public (no secret) for this client accounts.google.com states Form secret or Basic only. Choose one and enter the secret.');
+  });
+
+  it('shows the redirect URI to register with Copy, not the steps to create the client again', () => {
+    const text = textOf(refused());
+
+    expect(text).toContain(`Redirect URI to register at Google ${CALLBACK} Copy Client id`);
+    expect(text).not.toContain('In Google Cloud, create');
+    expect(text).not.toContain('Enter what Google shows you');
   });
 
   it('marks the field, keeping what was entered', () => {
