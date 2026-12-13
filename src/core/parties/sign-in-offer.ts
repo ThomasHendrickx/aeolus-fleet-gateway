@@ -25,6 +25,8 @@ export interface SignInOffer {
   readonly issuer: string;
   /** A registration endpoint, and form secret authentication to register with. */
   readonly isAutomaticOffered: boolean;
+  /** A registration endpoint, so automatic registration not offered says the server cannot register a form secret client. */
+  readonly hasRegistrationEndpoint: boolean;
   /** The token authentication methods the server states, of those a supplied client can use. */
   readonly suppliedMethods: readonly TokenEndpointAuthMethod[];
   /** A public client stated, as a gateway URL client is. */
@@ -53,12 +55,13 @@ function suppliedMethodsOf(signIn: DiscoveredSignIn): TokenEndpointAuthMethod[] 
 /** What the sign-in offers. A URL client fits a server without registration that states client metadata documents, or only a public client, as Home Assistant; a supplied client fits any other. */
 export function signInOfferOf(signIn: DiscoveredSignIn): SignInOffer {
   const suppliedMethods = suppliedMethodsOf(signIn);
-  const isAutomaticOffered = signIn.registrationEndpoint !== null && signIn.tokenEndpointAuthMethods.includes(REGISTERED_METHOD);
+  const hasRegistrationEndpoint = signIn.registrationEndpoint !== null;
+  const isAutomaticOffered = hasRegistrationEndpoint && signIn.tokenEndpointAuthMethods.includes(REGISTERED_METHOD);
   const isUrlOffered = signIn.tokenEndpointAuthMethods.includes(PUBLIC_METHOD);
   const isUrlDocumentOffered = isUrlOffered && signIn.isClientIdMetadataDocumentSupported;
   const isPublicOnly = suppliedMethods.every((method) => method === PUBLIC_METHOD);
   const fits: ClientSource = isAutomaticOffered ? 'automatic' : isUrlOffered && (isUrlDocumentOffered || isPublicOnly) ? 'url' : 'fixed';
-  return { issuer: signIn.issuer, isAutomaticOffered, suppliedMethods, isUrlOffered, isUrlDocumentOffered, fits };
+  return { issuer: signIn.issuer, isAutomaticOffered, hasRegistrationEndpoint, suppliedMethods, isUrlOffered, isUrlDocumentOffered, fits };
 }
 
 /** Whether the person's client choice fits the sign-in, and why not. */

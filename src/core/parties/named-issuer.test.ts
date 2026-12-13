@@ -23,7 +23,7 @@ describe('the issuer an outside server names (Q6)', () => {
     ['another host', 'https://accounts.google.com/', 'https://accounts.google.co'],
     ['two slashes', 'https://accounts.google.com//', 'https://accounts.google.com'],
     ['another scheme', 'http://accounts.google.com/', 'https://accounts.google.com'],
-  ])('refuses %s', (_difference, named, issuer) => {
+  ])('refuses %s', (...[, named, issuer]) => {
     expect(isNamedIssuer(named, issuer)).toBe(false);
   });
 });

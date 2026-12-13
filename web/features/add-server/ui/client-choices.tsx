@@ -8,7 +8,10 @@ const CHOICES: readonly { source: ClientSource; name: string; help: string }[] =
   { source: 'url', name: 'Gateway URL', help: "The gateway makes a URL that is this server's client id. No secret." },
 ];
 
-const NOT_OFFERED = 'Not offered by this server: it has no registration endpoint.';
+/** Why automatic registration is not offered, as the server's sign-in says it. */
+function notOfferedOf(offer: SignInOffer): string {
+  return offer.hasRegistrationEndpoint ? 'Not offered by this server: it cannot register a client with a form secret.' : 'Not offered by this server: it has no registration endpoint.';
+}
 
 /**
  * The OAuth client choices, the one that fits the server suggested and none
@@ -31,7 +34,7 @@ export function ClientChoices({ offer, chosen, isInvalid, onChoose }: { offer: S
             <span>
               <span className="font-medium">{name}</span>
               {offer.fits === source ? <span className="ml-1.5 rounded-sm border border-tone-active-border bg-tone-active-bg px-1.5 text-caption text-tone-active-fg">Fits this server</span> : null}
-              <span className="block text-meta text-muted-foreground">{isOff ? NOT_OFFERED : help}</span>
+              <span className="block text-meta text-muted-foreground">{isOff ? notOfferedOf(offer) : help}</span>
             </span>
           </label>
         );

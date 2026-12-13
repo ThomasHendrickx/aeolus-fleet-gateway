@@ -507,6 +507,7 @@ const readSignInOutputSchema = z.object({
   offer: z.object({
     issuer: z.string(),
     isAutomaticOffered: z.boolean(),
+    hasRegistrationEndpoint: z.boolean(),
     suppliedMethods: z.array(AUTH_METHOD_SCHEMA).readonly(),
     isUrlOffered: z.boolean(),
     isUrlDocumentOffered: z.boolean(),
