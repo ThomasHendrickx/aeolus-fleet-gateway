@@ -2,7 +2,8 @@
 
 import { useActionState, useState } from 'react';
 
-import { approveServer, checkServer, type AddServerState } from '../actions';
+import { approveServer, checkServer } from '../actions';
+import type { AddServerState } from '../next-step';
 import { AddressStep } from './address-step';
 import { ClientStep } from './client-step';
 import { OwnerStep } from './owner-step';

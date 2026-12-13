@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { FLEET_FIELD } from '../../forms/form-state';
 import { BUTTONS, COMPACT_CARD, TOUCH_ACTION } from '../../forms/ui/look';
 import { SubmitButton } from '../../forms/ui/submit-button';
-import type { AddServerState } from '../actions';
+import type { AddServerState } from '../next-step';
 import { clientRefusalTextOf, type AuthMethod } from '../services/client-refusal';
 import { signInProviderOf } from '../services/sign-in-provider';
 import { CLIENT_STEP, SIGN_IN_STEPS } from '../steps';

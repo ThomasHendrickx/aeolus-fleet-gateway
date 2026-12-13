@@ -30,7 +30,7 @@ export type AddedCredentialKind = (typeof ADDED_CREDENTIAL_KINDS)[number]['kind'
 export type AddedServerCredential = ServerCredential | { kind: typeof SIGN_IN_CREDENTIAL.kind; client?:
   | { source: 'automatic' }
   | { source: 'url'; mode: 'plain' | 'document' }
-  | { source: 'fixed'; clientId: string; clientSecret: string | null; clientSecretSeal?: string; tokenEndpointAuthMethod: 'none' | 'client_secret_post' | 'client_secret_basic' }
+  | { source: 'fixed'; clientId: string; clientSecret: string | null; clientSecretDraftId?: string; tokenEndpointAuthMethod: 'none' | 'client_secret_post' | 'client_secret_basic' }
 };
 
 /** The kind a form sent, a bearer when it sent none it knows. */
@@ -57,7 +57,7 @@ export function addedCredentialKindOf(sent: string): AddedCredentialKind {
 }
 
 /** The credential the add page's fields name: each person signing in takes no field. */
-export function addedServerCredentialOf(fields: Parameters<typeof serverCredentialOf>[0] & { signInClientSource?: string; signInClientId?: string; signInClientSecret?: string; signInClientSecretSeal?: string; signInClientAuthMethod?: string; signInClientUrlMode?: string }): AddedServerCredential {
+export function addedServerCredentialOf(fields: Parameters<typeof serverCredentialOf>[0] & { signInClientSource?: string; signInClientId?: string; signInClientSecret?: string; signInClientSecretDraft?: string; signInClientAuthMethod?: string; signInClientUrlMode?: string }): AddedServerCredential {
   if (addedCredentialKindOf(fields.credentialKind) !== SIGN_IN_CREDENTIAL.kind) {
     return serverCredentialOf(fields);
   }
@@ -68,9 +68,9 @@ export function addedServerCredentialOf(fields: Parameters<typeof serverCredenti
     return { kind: SIGN_IN_CREDENTIAL.kind };
   }
   const tokenEndpointAuthMethod = fields.signInClientAuthMethod === 'client_secret_basic' ? 'client_secret_basic' : fields.signInClientAuthMethod === 'client_secret_post' ? 'client_secret_post' : 'none';
-  // The client step's sealed secret goes in the secret's place: the browser never held the secret again (oauth-fixed-clients Q1).
-  if (tokenEndpointAuthMethod !== 'none' && fields.signInClientSecretSeal !== undefined && fields.signInClientSecretSeal !== '') {
-    return { kind: SIGN_IN_CREDENTIAL.kind, client: { source: 'fixed', clientId: fields.signInClientId ?? '', clientSecret: null, clientSecretSeal: fields.signInClientSecretSeal, tokenEndpointAuthMethod } };
+  // The draft the gateway kept the secret in goes in the secret's place: the browser never holds the secret again (oauth-fixed-clients Q1).
+  if (tokenEndpointAuthMethod !== 'none' && fields.signInClientSecretDraft !== undefined && fields.signInClientSecretDraft !== '') {
+    return { kind: SIGN_IN_CREDENTIAL.kind, client: { source: 'fixed', clientId: fields.signInClientId ?? '', clientSecret: null, clientSecretDraftId: fields.signInClientSecretDraft, tokenEndpointAuthMethod } };
   }
   return { kind: SIGN_IN_CREDENTIAL.kind, client: { source: 'fixed', clientId: fields.signInClientId ?? '', clientSecret: tokenEndpointAuthMethod === 'none' ? null : fields.signInClientSecret ?? '', tokenEndpointAuthMethod } };
 }

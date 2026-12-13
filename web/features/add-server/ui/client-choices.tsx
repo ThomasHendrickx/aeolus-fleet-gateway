@@ -1,4 +1,4 @@
-import type { SignInOffer } from '../actions';
+import type { SignInOffer } from '../next-step';
 
 export type ClientSource = SignInOffer['fits'];
 

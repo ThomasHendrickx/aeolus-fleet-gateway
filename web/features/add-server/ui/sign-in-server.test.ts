@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import type { AddServerState, SignInOffer } from '../actions';
+import type { AddServerState, SignInOffer } from '../next-step';
 import { AddressStep } from './address-step';
 import { ClientStep } from './client-step';
 import { OwnerStep } from './owner-step';
@@ -18,7 +18,7 @@ const GOOGLE_CLIENT_ID = '1234567890-abc.apps.googleusercontent.com';
 const SIGN_IN_FIELDS = { url: GOOGLE_URL, credentialKind: 'personSignIn' };
 const GOOGLE_OFFER: SignInOffer = { issuer: 'https://accounts.google.com', isAutomaticOffered: false, hasRegistrationEndpoint: false, suppliedMethods: ['client_secret_post', 'client_secret_basic'], isUrlOffered: false, isUrlDocumentOffered: false, fits: 'fixed' };
 const HOME_ASSISTANT_OFFER: SignInOffer = { issuer: 'https://home.example.org', isAutomaticOffered: false, hasRegistrationEndpoint: false, suppliedMethods: ['none'], isUrlOffered: true, isUrlDocumentOffered: false, fits: 'url' };
-const SUPPLIED_FIELDS = { ...SIGN_IN_FIELDS, signInClientSource: 'fixed', signInClientId: GOOGLE_CLIENT_ID, signInClientAuthMethod: 'client_secret_post', signInClientSecretSeal: 'a-seal' };
+const SUPPLIED_FIELDS = { ...SIGN_IN_FIELDS, signInClientSource: 'fixed', signInClientId: GOOGLE_CLIENT_ID, signInClientAuthMethod: 'client_secret_post', signInClientSecretDraft: 'a-draft-id' };
 const OWNER: Extract<AddServerState, { step: 'owner' }> = {
   step: 'owner',
   fields: SUPPLIED_FIELDS,
@@ -210,7 +210,7 @@ describe('the owner step after the client (after-owner)', () => {
     expect(markup).toContain('name="signInClientSource" value="fixed"');
     expect(markup).toContain(`name="signInClientId" value="${GOOGLE_CLIENT_ID}"`);
     expect(markup).toContain('name="signInClientAuthMethod" value="client_secret_post"');
-    expect(markup).toContain('name="signInClientSecretSeal" value="a-seal"');
+    expect(markup).toContain('name="signInClientSecretDraft" value="a-draft-id"');
     expect(markup).not.toContain('name="signInClientSecret"');
     expect(markup).not.toContain('data-testid="add-server-tools"');
   });

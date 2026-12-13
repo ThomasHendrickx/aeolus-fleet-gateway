@@ -8,7 +8,8 @@ import { FLEET_FIELD } from '../../forms/form-state';
 import { BUTTONS, COMPACT_CARD, INPUT, LABEL } from '../../forms/ui/look';
 import { OwnerField } from '../../forms/ui/owner-field';
 import { SubmitButton } from '../../forms/ui/submit-button';
-import type { AddServerState, ApproveState } from '../actions';
+import type { ApproveState } from '../actions';
+import type { AddServerState } from '../next-step';
 import { CHECKED_STEPS, SIGN_IN_STEPS } from '../steps';
 import { addButtonLabel, suggestedName } from '../suggested-name';
 import { Refused } from './refused';
@@ -18,7 +19,7 @@ import { ToolsSection } from './tools-section';
 const CONCURRENCY_LIMIT_DEFAULT = '4';
 
 /** The credential fields, carried on from the address step to the owner step. */
-const CARRIED_FIELDS = ['url', 'credentialKind', 'token', 'clientId', 'clientSecret', 'issuer', 'scope', 'signInClientSource', 'signInClientId', 'signInClientSecretSeal', 'signInClientAuthMethod', 'signInClientUrlMode'] as const;
+const CARRIED_FIELDS = ['url', 'credentialKind', 'token', 'clientId', 'clientSecret', 'issuer', 'scope', 'signInClientSource', 'signInClientId', 'signInClientSecretDraft', 'signInClientAuthMethod', 'signInClientUrlMode'] as const;
 
 /** The OAuth client chosen on the client step, as the owner step sums it up. */
 function clientSummaryOf(fields: Readonly<Record<string, string>>): ReactNode {

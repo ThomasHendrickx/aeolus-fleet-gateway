@@ -1,6 +1,6 @@
 import { Check, X } from 'lucide-react';
 
-import type { SignInOffer } from '../actions';
+import type { SignInOffer } from '../next-step';
 import { AUTH_METHOD_LABELS } from '../services/client-refusal';
 import type { SignInProvider } from '../services/sign-in-provider';
 

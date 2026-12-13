@@ -11,7 +11,7 @@ describe('the fields a step hands back', () => {
     expect(carriedFieldsOf(SENT, null)).toEqual({ url: SENT.url, credentialKind: 'personSignIn', signInClientSource: 'fixed', signInClientId: 'client', signInClientAuthMethod: 'client_secret_post' });
   });
 
-  it('carries the seal the gateway answered in place of the secret', () => {
-    expect(carriedFieldsOf(SENT, 'a-seal')).toEqual({ url: SENT.url, credentialKind: 'personSignIn', signInClientSource: 'fixed', signInClientId: 'client', signInClientAuthMethod: 'client_secret_post', signInClientSecretSeal: 'a-seal' });
+  it("carries the id of the draft the gateway kept the secret in, in the secret's place", () => {
+    expect(carriedFieldsOf(SENT, 'a-draft-id')).toEqual({ url: SENT.url, credentialKind: 'personSignIn', signInClientSource: 'fixed', signInClientId: 'client', signInClientAuthMethod: 'client_secret_post', signInClientSecretDraft: 'a-draft-id' });
   });
 });
