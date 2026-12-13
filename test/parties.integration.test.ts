@@ -103,6 +103,18 @@ describe("the gateway's parties and their vault in Postgres", () => {
     expect([first, kept, await store.find(SWITCHED_FLEET, 'linear')].map((party) => party?.kind === 'mcpServer' && party.displayName)).toEqual([null, 'Linear', null]);
   });
 
+  it("changes only the scope a sign-in server's client asks for, in its fleet, keeping its list and secret (oauth-fixed-clients Q3)", async () => {
+    const store = createPrismaPartyStore(prisma);
+    const client: SignInClient = { ...ATTIO_CLIENT, offeredScopes: ['mcp', 'records', 'offline_access'], scope: 'mcp records offline_access' };
+    await store.save(aParty({ fleetId: SWITCHED_FLEET, name: 'scoped', credential: { kind: 'personSignIn', client } }));
+    await store.save(aParty({ fleetId: OTHER_FLEET, name: 'scoped', credential: { kind: 'personSignIn', client } }));
+
+    await store.keepSignInScope({ fleetId: SWITCHED_FLEET, name: 'scoped' }, 'mcp offline_access');
+
+    await expect(store.find(SWITCHED_FLEET, 'scoped')).resolves.toMatchObject({ credential: { kind: 'personSignIn', client: { ...client, scope: 'mcp offline_access' } } });
+    await expect(store.find(OTHER_FLEET, 'scoped')).resolves.toMatchObject({ credential: { client: { scope: 'mcp records offline_access' } } });
+  });
+
   it('switches one tool of a server with no switches kept, keeping every other tool listed on', async () => {
     const store = createPrismaPartyStore(prisma);
     await store.save(aParty({ fleetId: SWITCHED_FLEET, name: 'old' }));
@@ -285,13 +297,15 @@ describe('the client identity data migration', () => {
         },
       } } });
     }
-    await prisma.$executeRaw`DELETE FROM "_prisma_migrations" WHERE migration_name IN ('20261114170000_outside_client_identities', '20261114200000_client_metadata_documents')`;
+    await prisma.$executeRaw`DELETE FROM "_prisma_migrations" WHERE migration_name IN ('20261114170000_outside_client_identities', '20261114200000_client_metadata_documents', '20261214090000_sign_in_offered_scopes')`;
     await migrateDatabase(databaseUrl);
 
     for (const [name, method] of [['legacy-public', 'none'], ['legacy-secret', 'client_secret_post']]) {
       await expect(store.find(SWITCHED_FLEET, name ?? '')).resolves.toMatchObject({ credential: { client: {
         source: 'automatic', urlMode: null, isGatewayOwned: true, tokenEndpointAuthMethod: method,
         revocationEndpointAuthMethods: [method], issuer: ATTIO_CLIENT.issuer, clientId: 'existing-client',
+        // Every scope it asked for is read as its list, kept whole (oauth-fixed-clients Q3).
+        offeredScopes: ['mcp', 'offline_access', 'openid'],
       } } });
     }
   });

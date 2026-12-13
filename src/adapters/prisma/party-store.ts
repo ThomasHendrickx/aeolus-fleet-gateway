@@ -168,6 +168,10 @@ export function createPrismaPartyStore(db: Db): PartyStore & { crewed(): Promise
       // One transaction: a party added again under the name finds no notice of the earlier one.
       await db.$transaction([db.party.deleteMany({ where: { fleetId, name } }), db.partySignInNotice.deleteMany({ where: { fleetId, party: name } })]);
     },
+    keepSignInScope: async ({ fleetId, name }, scope) => {
+      // One change to the client's scope alone, so a change made meanwhile to any other field of the party stays.
+      await db.$executeRaw`UPDATE parties SET credential = jsonb_set(credential, '{client,scope}', to_jsonb(${scope}::text)) WHERE fleet_id = ${fleetId} AND name = ${name} AND credential->>'kind' = 'personSignIn'`;
+    },
     keepDisplayName: async ({ fleetId, name }, displayName) => {
       await db.party.updateMany({ where: { fleetId, name, kind: 'mcpServer' }, data: { displayName } });
     },

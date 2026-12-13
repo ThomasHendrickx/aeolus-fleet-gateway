@@ -1,6 +1,6 @@
 import type { ShipId } from '@aeolus-fleet/common';
 
-import type { McpServerCredential, McpServerPartyCredential } from '../vault/credential.js';
+import type { McpServerCredential, McpServerPartyCredential, SignInClient } from '../vault/credential.js';
 import { isOfflineAccessAskedOf } from '../party-grants/offline-access.js';
 import type { Party, PartyState } from './party.js';
 import { storedSignInScopesOf } from './sign-in-scopes.js';
@@ -40,19 +40,16 @@ export interface FromFleet {
 /** A party with its proxy ship's name, owner and scopes, read from the fleet. */
 export type ListedParty = ShownParty & FromFleet;
 
-function signInScopesShownOf(credential: McpServerPartyCredential): ShownSignInScopes | null {
-  if (credential.kind !== 'personSignIn') {
-    return null;
-  }
-  const { offered, kept } = storedSignInScopesOf(credential.client);
-  return { offered: [...offered], kept: [...kept], isOfflineAccessAsked: isOfflineAccessAskedOf(credential.client.issuer) };
+export function shownSignInScopesOf(client: SignInClient): ShownSignInScopes {
+  const { offered, kept } = storedSignInScopesOf(client);
+  return { offered: [...offered], kept: [...kept], isOfflineAccessAsked: isOfflineAccessAskedOf(client.issuer) };
 }
 
 export function shownPartyOf(party: Party): ShownParty {
   const { name, state, proxyShipId } = party;
   switch (party.kind) {
     case 'mcpServer':
-      return { name, kind: party.kind, url: party.url, credentialKind: party.credential.kind, concurrencyLimit: party.concurrencyLimit, signInScopes: signInScopesShownOf(party.credential), state, proxyShipId };
+      return { name, kind: party.kind, url: party.url, credentialKind: party.credential.kind, concurrencyLimit: party.concurrencyLimit, signInScopes: party.credential.kind === 'personSignIn' ? shownSignInScopesOf(party.credential.client) : null, state, proxyShipId };
     case 'mcpClient':
       return { name, kind: party.kind, clientId: party.clientId, state, proxyShipId };
     case 'a2aClient':
