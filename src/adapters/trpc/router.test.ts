@@ -345,6 +345,7 @@ function aContext(cookie: string | undefined, crewToken?: string): {
     },
     addSignInServer: unused,
     readSignIn: unused,
+    changeSignInScopes: unused,
     partySignIn: { redirectUri: 'https://gateway.example/outside-parties/sign-in/done', start: unused, readOwn: unused, removeOwn: unused, list: unused, remove: unused },
     crewParty: ({ name }) =>
       Promise.resolve(
@@ -2414,5 +2415,36 @@ describe("a person adding a server reads its sign-in through the gateway's API (
 
   it('refuses an actor without fleet:manage', async () => {
     await expect(gatewayRouter.createCaller(aContext(VIEWER_COOKIE).context).parties.readSignIn({ url: GOOGLE_URL })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+});
+
+describe("changing the scopes kept on a server's page (oauth-fixed-clients Q3)", () => {
+  const SCOPES = { offered: ['calendar.readonly', 'calendar.events'], kept: ['calendar.events'], isOfflineAccessAsked: true };
+
+  it('passes the scopes kept on in its fleet, and answers the scopes as kept', async () => {
+    const { context } = aContext(ARGO_COOKIE);
+    const changes: unknown[] = [];
+    context.changeSignInScopes = (input) => {
+      changes.push(input);
+      return Promise.resolve(ok(SCOPES));
+    };
+
+    await expect(gatewayRouter.createCaller(context).parties.changeSignInScopes({ name: 'google-calendar', keptScopes: ['calendar.events'] })).resolves.toEqual(SCOPES);
+    expect(changes).toEqual([{ fleetId: FLEET, name: 'google-calendar', keptScopes: ['calendar.events'] }]);
+  });
+
+  it.each([
+    ['NO_SUCH_PARTY', 'NOT_FOUND'],
+    ['NO_SIGN_IN', 'BAD_REQUEST'],
+    ['SCOPE_NOT_OFFERED', 'BAD_REQUEST'],
+  ] as const)('answers %s as %s', async (kind, code) => {
+    const { context } = aContext(ARGO_COOKIE);
+    context.changeSignInScopes = () => Promise.resolve(err({ kind, message: 'Refused' }));
+
+    await expect(gatewayRouter.createCaller(context).parties.changeSignInScopes({ name: 'google-calendar', keptScopes: [] })).rejects.toMatchObject({ code, message: 'Refused' });
+  });
+
+  it('refuses an actor without fleet:manage', async () => {
+    await expect(gatewayRouter.createCaller(aContext(VIEWER_COOKIE).context).parties.changeSignInScopes({ name: 'google-calendar', keptScopes: [] })).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 });
