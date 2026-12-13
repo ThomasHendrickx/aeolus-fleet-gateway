@@ -15,3 +15,6 @@ export const SIGN_IN_STEPS = ['Address', 'Client', 'Owner', 'Sign in'] as const;
 export function stepsOf(kind: AddedCredentialKind): typeof CHECKED_STEPS | typeof SIGN_IN_STEPS {
   return kind === SIGN_IN_CREDENTIAL.kind ? SIGN_IN_STEPS : CHECKED_STEPS;
 }
+
+/** The form field the client step sends, so its Next checks the client chosen. */
+export const CLIENT_STEP = 'client';

@@ -21,6 +21,7 @@ import { addedServerCredentialOf, SIGN_IN_CREDENTIAL } from '../forms/server-cre
 import type { OwnerChoice } from '../forms/ui/owner-field';
 import { partyPath } from '../outside-parties/paths';
 import type { ClientRefusal } from './services/client-refusal';
+import { CLIENT_STEP } from './steps';
 import { toolChoiceOf } from './tool-choice';
 
 /** The tools a server answered the check with. */
@@ -47,9 +48,6 @@ export type AddServerState =
   | { step: 'address'; fields: Record<string, string>; refusal?: string; refusalDescription?: string }
   | { step: 'client'; fields: Record<string, string>; offer: SignInOffer; refusal?: ClientRefusal; message?: string; id: string }
   | { step: 'owner'; fields: Record<string, string>; tools: CheckedTool[] | null; owners: OwnerChoice[]; requestId: string; offer?: SignInOffer };
-
-/** The form field the client step sends, so its Next checks the client chosen. */
-export const CLIENT_STEP = 'client';
 
 const CLIENT_SOURCES = ['automatic', 'fixed', 'url'];
 
