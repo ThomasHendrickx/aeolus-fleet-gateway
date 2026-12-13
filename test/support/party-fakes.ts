@@ -3,7 +3,7 @@ import type { FleetId, ShipId, VerifiedFact } from '@aeolus-fleet/common';
 import type { FleetDoor, FleetRefusal } from '../../src/core/connection/ports.js';
 import type { Party } from '../../src/core/parties/party.js';
 import type { ActorCredential } from '../../src/core/actors/credential-of.js';
-import type { AuthorizationServers, DiscoveredSignIn, DiscoveryFailure, PartyStore, ProxyShipDoor, ProxyShipReads, ProxyShipsAsActor, ScopeRequirementsStore } from '../../src/core/parties/ports.js';
+import type { AuthorizationServers, ClientSecretSeals, SealedClientSecret, DiscoveredSignIn, DiscoveryFailure, PartyStore, ProxyShipDoor, ProxyShipReads, ProxyShipsAsActor, ScopeRequirementsStore } from '../../src/core/parties/ports.js';
 import { changedRequirements, NO_SCOPE_REQUIREMENTS, type ScopeRequirements } from '../../src/core/parties/scope-requirements.js';
 import { err, ok, type Result } from '../../src/core/shared/result.js';
 import { FLEET_ID } from './fleet-fakes.js';
@@ -263,4 +263,17 @@ export function fakeAuthorizationServers(discovered: Result<DiscoveredSignIn, Di
     },
   };
   return { servers, registered };
+}
+
+/** Client secret seals in memory: a seal is its index, opened only by this double, as the gateway's own key opens only its own. */
+export function memoryClientSecretSeals(): ClientSecretSeals & { sealed: SealedClientSecret[] } {
+  const sealed: SealedClientSecret[] = [];
+  return {
+    sealed,
+    seal: (secret) => {
+      sealed.push(secret);
+      return `seal-${String(sealed.length - 1)}`;
+    },
+    open: (seal) => (seal.startsWith('seal-') ? sealed[Number(seal.slice('seal-'.length))] : undefined),
+  };
 }

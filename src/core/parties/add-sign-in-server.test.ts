@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { FLEET_ID, SHIP_ID, memoryConnectionStore } from '../../../test/support/fleet-fakes.js';
 import { plainHasher } from '../../../test/support/memory-installation.js';
-import { ATTIO_SIGN_IN, GOOGLE_CALENDAR_SIGN_IN, OWNER_SHIP_ID, PROXY_SHIP_ID, fakeAuthorizationServers, fakeProxyShipFleet, memoryPartyStore } from '../../../test/support/party-fakes.js';
+import { ATTIO_SIGN_IN, GOOGLE_CALENDAR_SIGN_IN, memoryClientSecretSeals, OWNER_SHIP_ID, PROXY_SHIP_ID, fakeAuthorizationServers, fakeProxyShipFleet, memoryPartyStore } from '../../../test/support/party-fakes.js';
 import type { PartySignIns } from '../party-grants/ports.js';
 import { err, ok } from '../shared/result.js';
 import { createAddSignInServer } from './add-sign-in-server.js';
@@ -24,6 +24,7 @@ const signIns: Pick<PartySignIns, 'deleteClient'> = { deleteClient: (client) => 
 let fleet: ReturnType<typeof fakeProxyShipFleet>;
 let parties: ReturnType<typeof memoryPartyStore>;
 let connections: ReturnType<typeof memoryConnectionStore>;
+let seals: ReturnType<typeof memoryClientSecretSeals>;
 
 beforeEach(async () => {
   allocatedUrls = 0;
@@ -32,13 +33,14 @@ beforeEach(async () => {
   fleet = fakeProxyShipFleet();
   parties = memoryPartyStore();
   connections = memoryConnectionStore();
+  seals = memoryClientSecretSeals();
   await connections.save({ fleetId: FLEET_ID, shipId: SHIP_ID, name: 'gateway', crewToken: 'aeolus_ct_v1_gateway', crewedAt: AT });
 });
 
 function adding(servers: AuthorizationServers, isServing = true) {
   const servesOutsideParties = () => Promise.resolve(isServing);
   const approveParty = createApproveParty({ connections, parties, door: fleet.door, hasher: plainHasher, servesOutsideParties, clock: { now: () => AT } });
-  return createAddSignInServer({ approveParty, parties, servers, signIns, servesOutsideParties, redirectUri: REDIRECT_URI, newUrlClientId: () => `https://gateway.example.com/outside-oauth/clients/opaque-${String(++allocatedUrls)}` });
+  return createAddSignInServer({ approveParty, parties, servers, signIns, servesOutsideParties, seals, clock: { now: () => AT }, redirectUri: REDIRECT_URI, newUrlClientId: () => `https://gateway.example.com/outside-oauth/clients/opaque-${String(++allocatedUrls)}` });
 }
 
 function anAddition(overrides: Partial<Parameters<ReturnType<typeof adding>>[0]> = {}): Parameters<ReturnType<typeof adding>>[0] {
@@ -452,5 +454,39 @@ describe('adding a gateway URL client with a client metadata document (decision 
     const attio = fakeAuthorizationServers(ok(advertised));
     await expect(adding(attio.servers)(anAddition({ client }))).resolves.toMatchObject({ isOk: false, error: { kind: 'COMMISSION_REFUSED' } });
     expect({ parties: parties.held.size, deleted: deletedClients }).toEqual({ parties: 0, deleted: [] });
+  });
+});
+
+
+describe('a supplied client secret sealed on the client step (oauth-fixed-clients Q1)', () => {
+  const GOOGLE_URL = 'https://calendarmcp.googleapis.com/mcp/v1';
+  const CLIENT_ID = '1234567890-abc.apps.googleusercontent.com';
+  const sealedChoice = (seal: string) => ({ source: 'fixed' as const, clientId: CLIENT_ID, clientSecret: null, clientSecretSeal: seal, tokenEndpointAuthMethod: 'client_secret_post' as const });
+  const aSeal = (overrides: Partial<Parameters<typeof seals.seal>[0]> = {}) => seals.seal({ fleetId: FLEET_ID, url: GOOGLE_URL, clientId: CLIENT_ID, clientSecret: 'a-secret', expiresAt: new Date(AT.getTime() + 1), ...overrides });
+
+  it('keeps the secret the seal holds as the client secret', async () => {
+    const google = fakeAuthorizationServers(ok(GOOGLE_CALENDAR_SIGN_IN));
+
+    await expect(adding(google.servers)(anAddition({ name: 'google-calendar', url: GOOGLE_URL, client: sealedChoice(aSeal()) }))).resolves.toMatchObject({ isOk: true });
+    await expect(parties.find(FLEET_ID, 'google-calendar')).resolves.toMatchObject({ credential: { client: { source: 'fixed', clientId: CLIENT_ID, clientSecret: 'a-secret', tokenEndpointAuthMethod: 'client_secret_post' } } });
+  });
+
+  it.each([
+    ['another fleet', { fleetId: OTHER_FLEET_ID }],
+    ['another server', { url: 'https://other.example/mcp' }],
+    ['another client id', { clientId: 'another-client' }],
+    ['expired', { expiresAt: AT }],
+  ])('refuses a seal for %s, keeping nothing', async (_reason, overrides) => {
+    const google = fakeAuthorizationServers(ok(GOOGLE_CALENDAR_SIGN_IN));
+
+    await expect(adding(google.servers)(anAddition({ name: 'google-calendar', url: GOOGLE_URL, client: sealedChoice(aSeal(overrides)) }))).resolves.toMatchObject({ isOk: false, error: { kind: 'SIGN_IN_CHECK_FAILED', message: 'The client secret is no longer held: go back to the client and enter it again.' } });
+    expect(parties.held.size).toBe(0);
+  });
+
+  it('refuses a seal the gateway did not make, keeping nothing', async () => {
+    const google = fakeAuthorizationServers(ok(GOOGLE_CALENDAR_SIGN_IN));
+
+    await expect(adding(google.servers)(anAddition({ name: 'google-calendar', url: GOOGLE_URL, client: sealedChoice('forged') }))).resolves.toMatchObject({ isOk: false, error: { kind: 'SIGN_IN_CHECK_FAILED' } });
+    expect(parties.held.size).toBe(0);
   });
 });
