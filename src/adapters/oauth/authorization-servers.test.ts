@@ -9,13 +9,21 @@ let metadata: Record<string, unknown>;
 let registration: Record<string, unknown>;
 let named: (origin: string) => string;
 let openIdConfiguration: Record<string, unknown> | undefined;
+/** OpenID metadata answered at other paths than the root's, by path. */
+let openIdConfigurations: Record<string, Record<string, unknown>>;
 beforeEach(async () => {
   metadata = {};
   named = (at) => at;
   openIdConfiguration = undefined;
+  openIdConfigurations = {};
   registration = { client_id: 'client', client_secret: 'secret' };
   server = createServer((request, response) => {
     response.setHeader('content-type', 'application/json');
+    const elsewhere = openIdConfigurations[request.url ?? ''];
+    if (elsewhere !== undefined) {
+      response.end(JSON.stringify({ authorization_endpoint: `${origin}/authorize`, token_endpoint: `${origin}/token`, jwks_uri: `${origin}/jwks`, response_types_supported: ['code'], subject_types_supported: ['public'], id_token_signing_alg_values_supported: ['RS256'], ...elsewhere }));
+      return;
+    }
     if (request.url === '/mcp') {
       response.writeHead(401, { 'www-authenticate': `Bearer resource_metadata="${origin}/resource"` });
       response.end();
@@ -102,6 +110,21 @@ describe("the scopes an issuer's OpenID metadata lists (Q5)", () => {
     openIdConfiguration = { scopes_supported: ['openid', 'email'] };
 
     expect(await createAuthorizationServers().discover(`${origin}/mcp`)).toMatchObject({ isOk: true, value: { serverScopes: ['mcp'], openIdScopes: [] } });
+  });
+
+  it("reads the OpenID metadata relative to an issuer with a path, never the origin's", async () => {
+    named = (at) => `${at}/tenant`;
+    metadata = { issuer: `${origin}/tenant` };
+    openIdConfiguration = { scopes_supported: ['openid', 'email', 'origin-only'] };
+    openIdConfigurations = { '/tenant/.well-known/openid-configuration': { issuer: `${origin}/tenant`, scopes_supported: ['openid', 'email'] } };
+
+    expect(await createAuthorizationServers().discover(`${origin}/mcp`)).toMatchObject({ isOk: true, value: { issuer: `${origin}/tenant`, openIdScopes: ['openid', 'email'] } });
+  });
+
+  it('reads no OpenID scopes from OpenID metadata that states another issuer', async () => {
+    openIdConfiguration = { issuer: 'https://evil.example', scopes_supported: ['openid', 'email'] };
+
+    expect(await createAuthorizationServers().discover(`${origin}/mcp`)).toMatchObject({ isOk: true, value: { openIdScopes: [] } });
   });
 
   it('reads no OpenID scopes when the issuer has no OpenID metadata', async () => {
