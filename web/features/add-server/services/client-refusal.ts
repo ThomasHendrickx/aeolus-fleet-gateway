@@ -4,7 +4,7 @@
  * is wrong, what to do, and the field it marks. The gateway decides the
  * refusal; this only words it.
  */
-import { signInProviderOf } from './sign-in-provider';
+import { signInProviderOf } from '../../forms/sign-in-provider';
 
 export type AuthMethod = 'none' | 'client_secret_post' | 'client_secret_basic';
 

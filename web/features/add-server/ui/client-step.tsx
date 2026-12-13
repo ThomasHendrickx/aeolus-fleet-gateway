@@ -8,7 +8,7 @@ import { SignInScopesField } from '../../forms/ui/sign-in-scopes-field';
 import { SubmitButton } from '../../forms/ui/submit-button';
 import type { AddServerState } from '../next-step';
 import { clientRefusalTextOf, type AuthMethod } from '../services/client-refusal';
-import { signInProviderOf } from '../services/sign-in-provider';
+import { signInProviderOf } from '../../forms/sign-in-provider';
 import { CLIENT_STEP, SIGN_IN_SCOPES_FIELD, SIGN_IN_STEPS } from '../steps';
 import { ClientChoices, type ClientSource } from './client-choices';
 import { Refused } from './refused';

@@ -4,7 +4,7 @@
  * it, and offline access where Google is asked for it, at the service its
  * issuer names.
  */
-import { signInProviderOf } from './sign-in-provider';
+import { signInProviderOf } from '../../forms/sign-in-provider';
 
 /** What the approver's sign-in asks them to allow at the service. */
 export interface SignInAsks {

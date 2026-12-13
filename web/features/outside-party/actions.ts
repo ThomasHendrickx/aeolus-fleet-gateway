@@ -2,7 +2,7 @@
 
 /**
  * One outside party's forms, as the account signed in (decision 0056):
- * changing its owner and scopes, switching a server's tools and setting the
+ * changing its owner and scopes, a sign-in server's scopes kept, switching a server's tools and setting the
  * scopes a party needs, marking an A2A agent repeatable or not, signing in
  * to a server for yourself and removing that sign-in, an approver reading
  * and removing everyone's sign-ins (decision 0067), and retiring it. Each asks the API, which
@@ -15,6 +15,7 @@ import { inFleet } from '../../lib/gateway-api/page-account';
 import { refusalCodeOf, refusalMessageOf, requestApi } from '../../lib/gateway-api/page-api';
 import { FLEET_FIELD, fieldOf, fieldsOf, type FormState } from '../forms/form-state';
 import { OUTSIDE_PARTIES_PATH, partyPath } from '../outside-parties/paths';
+import { keptScopesMessageOf } from './kept-scopes-message';
 import { changesOf } from './scope-changes';
 import { markedMessageOf } from './marked-message';
 import { REMOVED, SIGN_IN_PARAMETER } from './own-sign-in';
@@ -43,6 +44,23 @@ export async function changeParty(_previous: FormState, form: FormData): Promise
     return { kind: 'refused', message: refusalMessageOf(error) };
   }
   redirect(inFleet(partyPath(name), fleetId));
+}
+
+/** The field a sign-in server's page sends the scopes kept in, apart by spaces. */
+export const KEPT_SCOPES_FIELD = 'keptScopes';
+
+/** Changes which scopes of a sign-in server's list each person's next sign-in asks for (decision 0067, oauth-fixed-clients Q3). */
+export async function changeSignInScopes(_previous: FormState, form: FormData): Promise<FormState> {
+  const name = fieldOf(form, NAME_FIELD);
+  const keptScopes = fieldOf(form, KEPT_SCOPES_FIELD).split(' ').filter((scope) => scope !== '');
+  const api = await requestApi(fieldOf(form, FLEET_FIELD));
+  try {
+    const scopes = await api.parties.changeSignInScopes.mutate({ name, keptScopes });
+    revalidatePath(partyPath(name));
+    return { kind: 'done', message: keptScopesMessageOf(scopes) };
+  } catch (error) {
+    return { kind: 'refused', message: refusalMessageOf(error) };
+  }
 }
 
 /** How a change on a party's page ended (gateway scopes 4.3): kept, at the requirements' new version when it changed them, or refused with why, CONFLICT told apart for its Reload. */
