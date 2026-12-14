@@ -60,8 +60,8 @@ export function ClientStep({ state, action, onBack, fleetId, redirectUri, urlCli
         {chosen === 'url' ? <UrlClientFields urlClientsUrl={urlClientsUrl} redirectUri={redirectUri} provider={provider} /> : null}
         {chosen === 'automatic' ? <p className="text-muted-foreground">The gateway registers a client of its own for this server when you add it.</p> : null}
         {offer.scopes.length === 0 ? (
-          // Google is asked for offline access even where it names no scopes to keep (Q4); any other server is asked for what it names (after-home-assistant).
-          offer.isOfflineAccessAsked ? <p className="text-caption text-muted-foreground">{lastingSignInOf(provider.name)}</p> : <p className="text-muted-foreground">Each person is asked for what {provider.name} names. It refreshes sign-ins by itself.</p>
+          // Google is asked for offline access even where it names no scopes to keep (Q4). Any other server is asked for what it names, and may give no refresh token, so no lasting sign-in is promised.
+          offer.isOfflineAccessAsked ? <p className="text-caption text-muted-foreground">{lastingSignInOf(provider.name)}</p> : <p className="text-muted-foreground">Each person is asked for what {provider.name} names. If it gives no lasting sign-in, they sign in again when theirs ends.</p>
         ) : (
           <div className="border-t border-border pt-3.5">
             <SignInScopesField scopes={offer.scopes} kept={keptOf(fields, offer.scopes)} provider={provider.name} isOfflineAccessAsked={offer.isOfflineAccessAsked} name={SIGN_IN_SCOPES_FIELD} />
