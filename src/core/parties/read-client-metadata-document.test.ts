@@ -11,7 +11,6 @@ const DOCUMENT_URL = 'https://gateway.example.com/outside-oauth/clients/0d5b1f6e
 const DOCUMENT_CLIENT: SignInClient = {
   ...ATTIO_CLIENT,
   source: 'url',
-  urlMode: 'document',
   clientId: DOCUMENT_URL,
   clientSecret: null,
   tokenEndpointAuthMethod: 'none',
@@ -27,8 +26,8 @@ function reading() {
   return createReadClientMetadataDocument({ parties, redirectUri: REDIRECT_URI });
 }
 
-describe("the gateway publishes a live party's client metadata document at its URL client id (decision 0074)", () => {
-  it('answers the public document of a kept document-mode party, with its exact callback and no secret', async () => {
+describe("the gateway publishes a live party's client metadata at its gateway URL client id (decision 0074)", () => {
+  it("answers the public document of a kept party's gateway URL client, every one served as both JSON and HTML (Q2), with its exact callback and no secret", async () => {
     await parties.save(anAttioParty({ credential: { kind: 'personSignIn', client: DOCUMENT_CLIENT } }));
 
     await expect(reading()(DOCUMENT_URL)).resolves.toEqual({
@@ -57,8 +56,8 @@ describe("the gateway publishes a live party's client metadata document at its U
     await expect(reading()(DOCUMENT_URL)).resolves.toMatchObject({ isOk: false, error: { kind: 'NO_CLIENT_METADATA_DOCUMENT' } });
   });
 
-  it('answers no document for a plain URL client, which claims no metadata document', async () => {
-    await parties.save(anAttioParty({ credential: { kind: 'personSignIn', client: { ...DOCUMENT_CLIENT, urlMode: 'plain' } } }));
+  it('answers no document for a client the person supplied, whatever its id', async () => {
+    await parties.save(anAttioParty({ credential: { kind: 'personSignIn', client: { ...DOCUMENT_CLIENT, source: 'fixed', isGatewayOwned: false } } }));
 
     await expect(reading()(DOCUMENT_URL)).resolves.toMatchObject({ isOk: false, error: { kind: 'NO_CLIENT_METADATA_DOCUMENT' } });
   });
