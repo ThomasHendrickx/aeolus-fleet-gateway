@@ -2,6 +2,7 @@ import { FLEET_HEADER, idSchema, type FleetId, type ShipId } from '@aeolus-fleet
 import { afterEach, beforeEach, describe, expect, inject, it } from 'vitest';
 import { z } from 'zod';
 
+import { createPrismaPartyGrants } from '../src/adapters/prisma/party-grants.js';
 import { createPrismaClient } from '../src/adapters/prisma/client.js';
 import { createGatewayApp, type GatewayApp } from '../src/app.js';
 import { startAttioDouble, type AttioDouble } from './fixtures/attio-double/attio-double.js';
@@ -126,7 +127,8 @@ async function signedIn(browser: string): Promise<void> {
 async function keptGrants(): Promise<{ personShipId: string; subject: string | null; accessToken: string }[]> {
   const prisma = createPrismaClient(databaseUrl);
   try {
-    return await prisma.partyGrant.findMany({ select: { personShipId: true, subject: true, accessToken: true }, orderBy: { personShipId: 'asc' } });
+    const grants = await createPrismaPartyGrants(prisma).ofParty(fleetId, { party: 'attio', after: null, limit: 10 });
+    return grants.map((grant) => ({ ...grant, subject: grant.outsideAccount.subject, lostAt: grant.lost?.at ?? null }));
   } finally {
     await prisma.$disconnect();
   }

@@ -316,7 +316,7 @@ describe('the client identity data migration', () => {
     await migrateDatabase(databaseUrl);
 
     for (const [name, method] of [['legacy-public', 'none'], ['legacy-secret', 'client_secret_post']]) {
-      await expect(store.find(SWITCHED_FLEET, name ?? '')).resolves.toMatchObject({ credential: { client: {
+      await expect(store.findMetadata(SWITCHED_FLEET, name ?? '')).resolves.toMatchObject({ credential: { client: {
         source: 'automatic', isGatewayOwned: true, tokenEndpointAuthMethod: method,
         revocationEndpointAuthMethods: [method], issuer: ATTIO_CLIENT.issuer, clientId: 'existing-client',
         // Every scope it asked for is read as its list, kept whole (oauth-fixed-clients Q3).

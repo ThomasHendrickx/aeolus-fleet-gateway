@@ -24,6 +24,7 @@ declare module 'vitest' {
  * when it starts the first container; a reaper image set from outside wins.
  */
 export async function setup(project: TestProject): Promise<() => Promise<void>> {
+  process.env.GATEWAY_CREDENTIAL_KEY ??= Buffer.alloc(32, 3).toString('base64url');
   process.env.RYUK_CONTAINER_IMAGE ??= REAPER_IMAGE;
   const run = randomUUID();
   await startContainerSweeper(run);

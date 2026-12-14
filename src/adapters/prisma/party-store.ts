@@ -9,6 +9,7 @@ import type { ToolSwitches } from '../../core/parties/tool-switches.js';
 import type { McpServerCredential, McpServerPartyCredential, SignInClient } from '../../core/vault/credential.js';
 import type { Db } from './client.js';
 import { Prisma } from './generated/client.js';
+import { outsideCredentialFields } from './outside-credential-fields.js';
 
 /** A credential as the vault keeps it, read back. */
 const credentialSchema: z.ZodType<McpServerCredential> = z.discriminatedUnion('kind', [
@@ -42,8 +43,50 @@ const signInClientSchema: z.ZodType<SignInClient> = z.object({
 const serverCredentialSchema: z.ZodType<McpServerPartyCredential> = z.union([credentialSchema, z.object({ kind: z.literal('personSignIn'), client: signInClientSchema })]);
 
 /** A server's credential as JSON: a sign-in client's fields are all JSON values. */
-function credentialAsJson(credential: McpServerPartyCredential): Prisma.InputJsonObject {
-  return credential.kind === 'personSignIn' ? { kind: credential.kind, client: { ...credential.client } } : { ...credential };
+function partyFields(party: { fleetId: string; name: string }) {
+  return outsideCredentialFields(party.fleetId, { recordType: 'Party', recordId: party.name });
+}
+
+function sealedClient(fields: ReturnType<typeof partyFields>, client: SignInClient): Prisma.InputJsonObject {
+  return {
+    ...client,
+    clientSecret: client.clientSecret === null ? null : fields.seal('clientSecret', client.clientSecret),
+    registrationAccessToken: client.registrationAccessToken === null ? null : fields.seal('registrationAccessToken', client.registrationAccessToken),
+  };
+}
+
+function credentialAsJson(party: { fleetId: string; name: string }, credential: McpServerPartyCredential): Prisma.InputJsonObject {
+  const fields = partyFields(party);
+  switch (credential.kind) {
+    case 'none':
+      return { kind: 'none' };
+    case 'bearer':
+      return { ...credential, token: fields.seal('token', credential.token) };
+    case 'clientCredentials':
+      return { ...credential, clientSecret: fields.seal('clientSecret', credential.clientSecret) };
+    case 'personSignIn':
+      return { kind: credential.kind, client: sealedClient(fields, credential.client) };
+  }
+}
+
+function openCredential({ row, read }: { row: Row; read: 'credential' | 'metadata' }, credential: McpServerPartyCredential): McpServerPartyCredential {
+  const fields = partyFields(row);
+  switch (credential.kind) {
+    case 'none':
+      return credential;
+    case 'bearer':
+      return { ...credential, token: read === 'metadata' ? '' : fields.openString('token', credential.token) };
+    case 'clientCredentials':
+      return { ...credential, clientSecret: read === 'metadata' ? '' : fields.openString('clientSecret', credential.clientSecret) };
+    case 'personSignIn': {
+      const { client } = credential;
+      return { kind: credential.kind, client: {
+        ...client,
+        clientSecret: read === 'metadata' || client.clientSecret === null ? null : fields.openString('clientSecret', client.clientSecret),
+        registrationAccessToken: read === 'metadata' || client.registrationAccessToken === null ? null : fields.openString('registrationAccessToken', client.registrationAccessToken),
+      } };
+    }
+  }
 }
 
 /** A server's gateway URL client id, kept beside its credential so the client is found by it in one indexed read. */
@@ -86,7 +129,7 @@ interface Row {
 
 const kindSchema = z.enum(['mcpServer', 'mcpClient', 'a2aClient', 'a2aAgent']);
 
-function partyOf(row: Row): Party {
+function partyOf(row: Row, read: 'credential' | 'metadata' = 'credential'): Party {
   const base = {
     fleetId: idSchema('fleet').parse(row.fleetId),
     name: row.name,
@@ -101,13 +144,13 @@ function partyOf(row: Row): Party {
   const kind = kindSchema.parse(row.kind);
   switch (kind) {
     case 'mcpServer':
-      return { ...base, kind, url: z.string().parse(row.url), credential: serverCredentialSchema.parse(row.credential), concurrencyLimit: z.int().parse(row.concurrencyLimit), toolSwitches: toolSwitchesOf(row.toolSwitches), displayName: row.displayName };
+      return { ...base, kind, url: z.string().parse(row.url), credential: openCredential({ row, read }, serverCredentialSchema.parse(row.credential)), concurrencyLimit: z.int().parse(row.concurrencyLimit), toolSwitches: toolSwitchesOf(row.toolSwitches), displayName: row.displayName };
     case 'mcpClient':
       return { ...base, kind, clientId: z.string().parse(row.clientId) };
     case 'a2aClient':
       return { ...base, kind, bearerHash: row.bearerHash };
     case 'a2aAgent':
-      return { ...base, kind, cardUrl: z.string().parse(row.url), credential: credentialSchema.parse(row.credential), concurrencyLimit: z.int().parse(row.concurrencyLimit), isRepeatable: z.boolean().parse(row.isRepeatable) };
+      return { ...base, kind, cardUrl: z.string().parse(row.url), credential: credentialSchema.parse(openCredential({ row, read }, credentialSchema.parse(row.credential))), concurrencyLimit: z.int().parse(row.concurrencyLimit), isRepeatable: z.boolean().parse(row.isRepeatable) };
   }
 }
 
@@ -115,23 +158,27 @@ function partyOf(row: Row): Party {
 function outsideColumnsOf(party: Party) {
   switch (party.kind) {
     case 'mcpServer':
-      return { url: party.url, credential: credentialAsJson(party.credential), concurrencyLimit: party.concurrencyLimit, clientId: null, bearerHash: null, isRepeatable: null, urlClientId: urlClientIdOf(party.credential) };
+      return { url: party.url, credential: credentialAsJson(party, party.credential), concurrencyLimit: party.concurrencyLimit, clientId: null, bearerHash: null, isRepeatable: null, urlClientId: urlClientIdOf(party.credential) };
     case 'mcpClient':
       return { url: null, credential: Prisma.DbNull, concurrencyLimit: null, clientId: party.clientId, bearerHash: null, isRepeatable: null, urlClientId: null };
     case 'a2aClient':
       return { url: null, credential: Prisma.DbNull, concurrencyLimit: null, clientId: null, bearerHash: party.bearerHash, isRepeatable: null, urlClientId: null };
     case 'a2aAgent':
-      return { url: party.cardUrl, credential: { ...party.credential }, concurrencyLimit: party.concurrencyLimit, clientId: null, bearerHash: null, isRepeatable: party.isRepeatable, urlClientId: null };
+      return { url: party.cardUrl, credential: credentialAsJson(party, party.credential), concurrencyLimit: party.concurrencyLimit, clientId: null, bearerHash: null, isRepeatable: party.isRepeatable, urlClientId: null };
   }
 }
 
 /** The parties, one row per fleet and name, each with its vault; and every crewed one, whose calls the gateway takes from its start. */
-export function createPrismaPartyStore(db: Db): PartyStore & { crewed(): Promise<Party[]>; replaceSignInClient: ReplaceSignInClient; countActiveGrants(fleetId: FleetId, party: string): Promise<number>; markClientBroken(input: { fleetId: FleetId; name: string; client: SignInClient; at: Date }): Promise<void> } {
+export function createPrismaPartyStore(db: Db): PartyStore & { crewed(): Promise<Party[]>; findMetadata(fleetId: FleetId, name: string): Promise<Party | undefined>; list(fleetId: FleetId, read?: 'metadata'): Promise<Party[]>; replaceSignInClient: ReplaceSignInClient; countActiveGrants(fleetId: FleetId, party: string): Promise<number>; markClientBroken(input: { fleetId: FleetId; name: string; client: SignInClient; at: Date }): Promise<void> } {
   return {
-    crewed: async () => (await db.party.findMany({ where: { state: 'crewed' }, orderBy: [{ fleetId: 'asc' }, { name: 'asc' }] })).map(partyOf),
+    crewed: async () => (await db.party.findMany({ where: { state: 'crewed' }, orderBy: [{ fleetId: 'asc' }, { name: 'asc' }] })).map((row) => partyOf(row, 'metadata')),
     find: async (fleetId, name) => {
       const row = await db.party.findUnique({ where: { fleetId_name: { fleetId, name } } });
       return row ? partyOf(row) : undefined;
+    },
+    findMetadata: async (fleetId, name) => {
+      const row = await db.party.findUnique({ where: { fleetId_name: { fleetId, name } } });
+      return row ? partyOf(row, 'metadata') : undefined;
     },
     findByClient: async (fleetId, clientId) => {
       const row = await db.party.findUnique({ where: { fleetId_clientId: { fleetId, clientId } } });
@@ -143,9 +190,9 @@ export function createPrismaPartyStore(db: Db): PartyStore & { crewed(): Promise
     },
     findByUrlClient: async (urlClientId) => {
       const row = await db.party.findUnique({ where: { urlClientId } });
-      return row ? partyOf(row) : undefined;
+      return row ? partyOf(row, 'metadata') : undefined;
     },
-    list: async (fleetId) => (await db.party.findMany({ where: { fleetId }, orderBy: { name: 'asc' } })).map(partyOf),
+    list: async (fleetId, read?: 'metadata') => (await db.party.findMany({ where: { fleetId }, orderBy: { name: 'asc' } })).map((row) => partyOf(row, read)),
     save: async (party) => {
       const columns = {
         kind: party.kind,
@@ -175,7 +222,7 @@ export function createPrismaPartyStore(db: Db): PartyStore & { crewed(): Promise
     replaceSignInClient: async ({ fleetId, name, requestId, previous, client, at }) => {
       // Updating the client and ending its old grants form one transaction.
       return db.$transaction(async (tx) => {
-        const updated = await tx.$executeRaw`UPDATE parties SET credential = jsonb_set(jsonb_set(credential, '{client}', ${JSON.stringify(client)}::jsonb), '{client,scope}', credential->'client'->'scope'), url_client_id = NULL WHERE fleet_id = ${fleetId} AND name = ${name} AND request_id = ${requestId} AND credential->>'kind' = 'personSignIn' AND credential->'client'->>'revision' IS NOT DISTINCT FROM ${previous.revision ?? null}`;
+        const updated = await tx.$executeRaw`UPDATE parties SET credential = jsonb_set(jsonb_set(credential, '{client}', ${JSON.stringify(sealedClient(partyFields({ fleetId, name }), client))}::jsonb), '{client,scope}', credential->'client'->'scope'), url_client_id = NULL WHERE fleet_id = ${fleetId} AND name = ${name} AND request_id = ${requestId} AND credential->>'kind' = 'personSignIn' AND credential->'client'->>'revision' IS NOT DISTINCT FROM ${previous.revision ?? null}`;
         if (updated !== 1) {
           return null;
         }

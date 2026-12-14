@@ -1,5 +1,5 @@
 import type { FleetId } from '@aeolus-fleet/common';
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 
 import { createPrismaClient, type PrismaClient } from '../src/adapters/prisma/client.js';
 import { createPrismaFleetForgetter } from '../src/adapters/prisma/fleet-forgetter.js';
@@ -39,6 +39,41 @@ afterAll(async () => {
 });
 
 describe("the party grants in the gateway's database", () => {
+  it('seals party client and grant secrets', async () => {
+    const party = anAttioParty({ fleetId: ACME });
+    await createPrismaPartyStore(prisma).save(party);
+    const grant = aPartyGrant({ fleetId: ACME });
+    await createPrismaPartyGrants(prisma).keep(grant);
+    const stored = await prisma.partyGrant.findFirstOrThrow({ where: { fleetId: ACME, party: grant.party } });
+    expect(stored.accessToken === grant.accessToken).toBe(false);
+    expect(stored.refreshToken === grant.refreshToken).toBe(false);
+    const client = await prisma.party.findFirstOrThrow({ where: { fleetId: ACME, name: party.name } });
+    expect(JSON.stringify(client.credential).includes(ATTIO_CLIENT.clientSecret ?? '')).toBe(false);
+  });
+
+  it('reads status and preserves the grant when the gateway cannot open it', async () => {
+    const parties = createPrismaPartyStore(prisma);
+    const grants = createPrismaPartyGrants(prisma);
+    const party = anAttioParty({ fleetId: ACME });
+    const grant = aPartyGrant({ fleetId: ACME });
+    await parties.save(party);
+    await grants.keep(grant);
+    const key = { fleetId_party_personShipId: { fleetId: ACME, party: grant.party, personShipId: grant.personShipId } };
+    const stored = await prisma.partyGrant.findUniqueOrThrow({ where: key });
+    vi.stubEnv('GATEWAY_CREDENTIAL_KEY', Buffer.alloc(32, 4).toString('base64url'));
+    try {
+      await expect(parties.findMetadata(ACME, party.name)).resolves.toMatchObject({ name: party.name, credential: { kind: 'personSignIn' } });
+      await expect(grants.ofPerson(ACME, { ...grant, read: 'metadata' })).resolves.toMatchObject({ lost: null, outsideAccount: grant.outsideAccount });
+      await expect(grants.change(grant, () => Promise.reject(new Error('Refresh should not run')))).rejects.toThrow('Gateway credential field could not be opened');
+      await expect(prisma.partyGrant.findUniqueOrThrow({ where: key })).resolves.toEqual(stored);
+      vi.stubEnv('GATEWAY_CREDENTIAL_KEY', undefined);
+      await expect(grants.keep({ ...grant, accessToken: 'replacement' })).rejects.toThrow('Gateway credential key is unavailable');
+      await expect(prisma.partyGrant.findUniqueOrThrow({ where: key })).resolves.toEqual(stored);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('keeps a grant, found by its person and by its outside account, in its fleet only', async () => {
     const grants = createPrismaPartyGrants(prisma);
 

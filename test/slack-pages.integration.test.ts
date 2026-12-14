@@ -4,8 +4,10 @@ import { FLEET_HEADER, idSchema, type FleetId } from '@aeolus-fleet/common';
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { z } from 'zod';
 
+import { createPrismaPartyStore } from '../src/adapters/prisma/party-store.js';
 import { createPrismaRoutes } from '../src/adapters/prisma/routes.js';
 import { createPrismaClient, type PrismaClient } from '../src/adapters/prisma/client.js';
+import { createPrismaSlackWorkspaces } from '../src/adapters/prisma/slack-stores.js';
 import { commission, register, signIn } from './support/argo.js';
 import { charlotteIn, PAGASAE_APP_CLIENT, PAGASAE_CLIENT, startFakePagasae, type FakePagasae } from './support/fake-pagasae.js';
 import { startFakeSlack, type FakeSlack } from './support/fake-slack.js';
@@ -150,7 +152,7 @@ describe('connecting Slack on the Slack page', () => {
 
   it('shows a configuration token Slack refused later, with Connect again', async () => {
     // Slack revoked the kept token: its next rotation, due now, is refused.
-    await prisma.slackWorkspace.updateMany({ data: { configExpiresAt: new Date(), configRefreshToken: 'xoxe-1-revoked' } });
+    await createPrismaSlackWorkspaces(prisma).change(fleetId, (workspace) => Promise.resolve({ ...workspace, token: { ...workspace.token, expiresAt: new Date(), refreshToken: 'xoxe-1-revoked' } }));
 
     const refused = textOf(await (await sent('slack-disconnect-form', { path: '/slack/disconnect' })).text());
 
@@ -177,6 +179,38 @@ describe('a ship as a Slack bot (gateway scopes S6)', () => {
     expect(response.status, await response.clone().text()).toBe(200);
     return data.parse(z.object({ result: z.object({ data: z.unknown() }) }).parse(await response.json()).result.data);
   }
+
+  it('lists exposable proxy ships when a stored credential cannot be opened', async () => {
+    const name = 'exposable-with-damaged-seal';
+    const proxy = await commission(fleet, { cookie: argoCookie, ship: { name, type: 'a2a-agent', kind: 'app' } });
+    const admin = await register(fleet, await commission(fleet, { cookie: argoCookie, ship: { name: 'slack-exposable-reader', type: 'agent', scopes: ['fleet:read', 'fleet:manage', 'gateway:slack'] } }));
+    const parties = createPrismaPartyStore(prisma);
+    await parties.save({
+      fleetId,
+      name,
+      kind: 'a2aAgent',
+      cardUrl: 'https://agent.example/.well-known/agent-card.json',
+      credential: { kind: 'bearer', token: 'test-credential' },
+      concurrencyLimit: 1,
+      isRepeatable: false,
+      state: 'awaitingCrew',
+      proxyShipId: proxy.shipId,
+      secret: null,
+      crewToken: null,
+      requestId: name,
+      requestHash: name,
+      approvedAt: new Date(),
+    });
+    try {
+      await prisma.party.update({ where: { fleetId_name: { fleetId, name } }, data: { credential: { kind: 'bearer', token: 'damaged-seal' } } });
+
+      const offered = await dataOf(await query(address, { procedure: 'slack.exposable', crewToken: admin }), z.array(z.object({ shipId: z.string(), name: z.string() })));
+
+      expect(offered).toContainEqual({ shipId: proxy.shipId, name });
+    } finally {
+      await parties.remove(fleetId, name);
+    }
+  }, 60_000);
 
   it("exposes an agent ship by its id, installs its bot, shows it Removed in Slack once Slack says so, and removes it", async () => {
     slack.issueRefreshToken('xoxe-1-s6');

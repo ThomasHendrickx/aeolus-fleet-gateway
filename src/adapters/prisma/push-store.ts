@@ -11,6 +11,7 @@ import { z } from 'zod';
 import type { Push, PushConfig, PushConfigs, Pushes } from '../../core/a2a-in/ports.js';
 import type { PrismaClient } from './client.js';
 import { Prisma } from './generated/client.js';
+import { outsideCredentialFields } from './outside-credential-fields.js';
 
 const authenticationSchema = z.object({ scheme: z.string(), credentials: z.string() }).nullable();
 
@@ -27,15 +28,20 @@ interface ConfigRow {
   isFollowing: boolean;
 }
 
-function configOf(row: ConfigRow): PushConfig {
+function configFields(row: Pick<ConfigRow, 'fleetId' | 'taskId' | 'id'>) {
+  return outsideCredentialFields(row.fleetId, { recordType: 'A2aPushConfig', recordId: JSON.stringify([row.taskId, row.id]) });
+}
+
+function configOf(row: ConfigRow, read: 'credential' | 'metadata' = 'credential'): PushConfig {
+  const fields = configFields(row);
   return {
     fleetId: idSchema('fleet').parse(row.fleetId),
     party: row.party,
     taskId: row.taskId,
     id: row.id,
     url: row.url,
-    token: row.token,
-    authentication: authenticationSchema.parse(row.authentication ?? null),
+    token: read === 'metadata' || row.token === null ? null : fields.openString('token', row.token),
+    authentication: read === 'metadata' || row.authentication === null ? null : authenticationSchema.parse(fields.open('authentication', row.authentication)),
     createdAt: row.createdAt,
     noticedMark: row.noticedMark,
     isFollowing: row.isFollowing,
@@ -63,12 +69,17 @@ export function createPrismaPushStore(db: PrismaClient): PushConfigs & Pushes {
   return {
     save: async (config) => {
       const { fleetId, taskId, id, ...rest } = config;
-      const data = { ...rest, authentication: config.authentication === null ? Prisma.DbNull : { ...config.authentication } };
+      const fields = configFields(config);
+      const data = {
+        ...rest,
+        token: config.token === null ? null : fields.seal('token', config.token),
+        authentication: config.authentication === null ? Prisma.DbNull : fields.seal('authentication', config.authentication),
+      };
       await db.a2aPushConfig.upsert({ where: { fleetId_taskId_id: { fleetId, taskId, id } }, create: { fleetId, taskId, id, ...data }, update: data });
     },
-    find: async ({ fleetId, party }, { taskId, id }) => {
+    find: async ({ fleetId, party }, { taskId, id, read }) => {
       const row = await db.a2aPushConfig.findFirst({ where: { fleetId, taskId, id, party } });
-      return row === null ? undefined : configOf(row);
+      return row === null ? undefined : configOf(row, read);
     },
     list: async ({ fleetId, party }, { taskId, limit, after }) => {
       const cursor = after === undefined ? undefined : cursorOf(after);
@@ -82,11 +93,11 @@ export function createPrismaPushStore(db: PrismaClient): PushConfigs & Pushes {
       });
       const page = rows.slice(0, limit);
       const last = page.at(-1);
-      return { configs: page.map(configOf), next: rows.length > limit && last !== undefined ? Buffer.from(JSON.stringify({ createdAt: last.createdAt.toISOString(), id: last.id })).toString('base64url') : null };
+      return { configs: page.map((row) => configOf(row, 'metadata')), next: rows.length > limit && last !== undefined ? Buffer.from(JSON.stringify({ createdAt: last.createdAt.toISOString(), id: last.id })).toString('base64url') : null };
     },
     // The pushes go with it, as the database cascades.
     remove: async ({ fleetId, party }, { taskId, id }) => (await db.a2aPushConfig.deleteMany({ where: { fleetId, party, taskId, id } })).count > 0,
-    following: async ({ fleetId, party }) => (await db.a2aPushConfig.findMany({ where: { fleetId, party, isFollowing: true } })).map(configOf),
+    following: async ({ fleetId, party }) => (await db.a2aPushConfig.findMany({ where: { fleetId, party, isFollowing: true } })).map((row) => configOf(row, 'metadata')),
     notice: async ({ fleetId, party }, { taskId, id, mark, isFollowing, events, at }) => {
       await db.$transaction([
         db.a2aPushConfig.updateMany({ where: { fleetId, party, taskId, id }, data: { noticedMark: mark, isFollowing } }),
