@@ -14,6 +14,7 @@ const FLEET = 'flt_01m3tb1zgr5h2ffee12xnch8sv';
 const GOOGLE_URL = 'https://calendarmcp.googleapis.com/mcp/v1';
 const HOME_ASSISTANT_URL = 'https://home.example.org/api/mcp';
 const CALLBACK = 'https://gateway.example.org/outside-parties/sign-in/done';
+const URL_CLIENTS = 'https://gateway.example.org/outside-oauth/clients';
 const GOOGLE_CLIENT_ID = '1234567890-abc.apps.googleusercontent.com';
 const CALENDAR_READ = 'https://www.googleapis.com/auth/calendar.readonly';
 const CALENDAR_EVENTS = 'https://www.googleapis.com/auth/calendar.events';
@@ -46,7 +47,7 @@ function addressStep(fields: Record<string, string>, refusal?: { title: string; 
 }
 
 function clientStep(state: Partial<Extract<AddServerState, { step: 'client' }>> = {}): string {
-  return renderToStaticMarkup(createElement(ClientStep, { state: { step: 'client', fields: SIGN_IN_FIELDS, offer: GOOGLE_OFFER, id: 'a-read', ...state }, action: ignored, onBack: ignored, fleetId: FLEET, redirectUri: CALLBACK }));
+  return renderToStaticMarkup(createElement(ClientStep, { state: { step: 'client', fields: SIGN_IN_FIELDS, offer: GOOGLE_OFFER, id: 'a-read', ...state }, action: ignored, onBack: ignored, fleetId: FLEET, redirectUri: CALLBACK, urlClientsUrl: URL_CLIENTS }));
 }
 
 function ownerStep(state: Partial<Extract<AddServerState, { step: 'owner' }>> = {}, refusal?: string): string {
@@ -135,15 +136,24 @@ describe("the client step: what the server's sign-in offers (after-client, Q7)",
     expect(markup).toContain('data-testid="add-server-callback-copy"');
   });
 
-  it('shows the URL mode and the exact callback once Gateway URL is chosen, asking no id or secret', () => {
-    const markup = clientStep({ fields: { ...SIGN_IN_FIELDS, url: HOME_ASSISTANT_URL, signInClientSource: 'url', signInClientUrlMode: 'document' }, offer: HOME_ASSISTANT_OFFER });
-    const text = textOf(markup);
+  describe('Gateway URL chosen for Home Assistant (after-home-assistant, Q2)', () => {
+    const chosen = () => clientStep({ fields: { ...SIGN_IN_FIELDS, url: HOME_ASSISTANT_URL, signInClientSource: 'url' }, offer: HOME_ASSISTANT_OFFER });
 
-    expect(text).toContain('The gateway creates a distinct public client URL for this server. No client secret is needed.');
-    expect(markup).toContain('<option value="document" selected="">Metadata document</option>');
-    expect(text).toContain(`The service must advertise client metadata document support. The gateway publishes the client URL with this exact callback: ${CALLBACK}`);
-    expect(markup).not.toContain('name="signInClientId"');
-    expect(markup).not.toContain('name="signInClientSecret"');
+    it('shows the client id the gateway makes, its last part made on adding, and the callback the service finds there', () => {
+      expect(textOf(chosen())).toContain(`The client id the gateway makes for this server ${URL_CLIENTS}/… Its last part is made when you add the server. home.example.org reads it and finds the callback ${CALLBACK} there. No secret and nothing to register.`);
+    });
+
+    it('asks no URL mode, id or secret: one URL answers both ways a service reads it', () => {
+      const markup = chosen();
+
+      expect(markup).not.toContain('<select');
+      expect(markup).not.toContain('name="signInClientId"');
+      expect(markup).not.toContain('name="signInClientSecret"');
+    });
+
+    it('says each person is asked for what a server naming no scopes names, then Next', () => {
+      expect(textOf(chosen())).toMatch(/there\. No secret and nothing to register\. Each person is asked for what home\.example\.org names\. It refreshes sign-ins by itself\. Next Back to the address$/);
+    });
   });
 
   it('goes on with Next, or back to the address, carrying the address and the credential kind', () => {

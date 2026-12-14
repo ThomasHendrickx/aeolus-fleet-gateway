@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { memoryPartyStore } from '../../../test/support/party-fakes.js';
 import { ATTIO_CLIENT, anAttioParty } from '../../../test/support/party-grant-fakes.js';
 import { createReadClientMetadataDocument } from '../../core/parties/read-client-metadata-document.js';
-import { registerClientMetadataDocumentRoutes, urlClientIdOf } from './client-metadata-document-routes.js';
+import { registerClientMetadataDocumentRoutes, urlClientIdOf, urlClientsUrlOf } from './client-metadata-document-routes.js';
 
 const PUBLIC_URL = 'https://gateway.example.com';
 const REDIRECT_URI = 'https://gateway.example.com/outside-parties/sign-in/done';
@@ -28,6 +28,10 @@ afterEach(async () => {
 const URL_CLIENT = { ...ATTIO_CLIENT, source: 'url', clientId: DOCUMENT_URL, clientSecret: null, tokenEndpointAuthMethod: 'none' } as const;
 
 describe("a party's gateway URL client id answers its client metadata JSON or its HTML page by what is asked (decision 0074, oauth-fixed-clients Q2)", () => {
+  it('makes gateway URL client ids beneath the public address', () => {
+    expect(urlClientsUrlOf(PUBLIC_URL)).toBe('https://gateway.example.com/outside-oauth/clients');
+  });
+
   it('allocates URL client ids beneath the public address, each distinct', () => {
     const allocated = [urlClientIdOf(PUBLIC_URL)(), urlClientIdOf(PUBLIC_URL)()];
 

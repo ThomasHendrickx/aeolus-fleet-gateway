@@ -1956,53 +1956,35 @@ describe('supplied outside OAuth clients through the API', () => {
     await expect(gatewayRouter.createCaller(aContext(ARGO_COOKIE).context).parties.approve(asSent({ ...approval, credential: { kind: 'personSignIn', client } }))).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });
 
-  it('shows the configured callback to a person adding a server', async () => {
+  it('shows the configured callback, and where gateway URL client ids are made, to a person adding a server', async () => {
     const { context } = aContext(ARGO_COOKIE);
     context.partySignIn.redirectUri = 'https://public.gateway.example/outside-parties/sign-in/done';
-    await expect(gatewayRouter.createCaller(context).parties.signInConfiguration()).resolves.toEqual({ redirectUri: 'https://public.gateway.example/outside-parties/sign-in/done' });
+    context.partySignIn.urlClientsUrl = 'https://public.gateway.example/outside-oauth/clients';
+    await expect(gatewayRouter.createCaller(context).parties.signInConfiguration()).resolves.toEqual({ redirectUri: 'https://public.gateway.example/outside-parties/sign-in/done', urlClientsUrl: 'https://public.gateway.example/outside-oauth/clients' });
   });
 });
 
 
-describe('plain gateway URL clients through the API', () => {
+describe('gateway URL clients through the API', () => {
   const approval = { requestId: 'url-client', name: 'crm', url: 'https://crm.example/mcp', ownerShipId: OWNER };
 
-  it('passes the explicit plain URL choice to addition', async () => {
+  it('passes the explicit gateway URL choice to addition', async () => {
     const { context } = aContext(ARGO_COOKIE);
     const additions: unknown[] = [];
     context.addSignInServer = (input) => {
       additions.push(input);
       return Promise.resolve(ok({ name: input.name, kind: 'mcpServer', url: input.url, credentialKind: 'personSignIn', state: 'crewed', proxyShipId: null, ownerShipId: OWNER, concurrencyLimit: 4, signInScopes: null }));
     };
-    await gatewayRouter.createCaller(context).parties.approve({ ...approval, credential: { kind: 'personSignIn', client: { source: 'url', mode: 'plain' } } });
-    expect(additions).toMatchObject([{ client: { source: 'url', mode: 'plain' }, operatorFleetId: FLEET }]);
-  });
-
-  it('passes the explicit metadata document choice to addition', async () => {
-    const { context } = aContext(ARGO_COOKIE);
-    const additions: unknown[] = [];
-    context.addSignInServer = (input) => {
-      additions.push(input);
-      return Promise.resolve(ok({ name: input.name, kind: 'mcpServer', url: input.url, credentialKind: 'personSignIn', state: 'crewed', proxyShipId: null, ownerShipId: OWNER, concurrencyLimit: 4, signInScopes: null }));
-    };
-    await gatewayRouter.createCaller(context).parties.approve({ ...approval, credential: { kind: 'personSignIn', client: { source: 'url', mode: 'document' } } });
-    expect(additions).toMatchObject([{ client: { source: 'url', mode: 'document' }, operatorFleetId: FLEET }]);
-  });
-
-  it('answers an unadvertised metadata document refusal with its reason', async () => {
-    const { context } = aContext(ARGO_COOKIE);
-    const message = 'The authorization server does not advertise client metadata document support. Choose another client option or check the service configuration.';
-    context.addSignInServer = () => Promise.resolve(err({ kind: 'SIGN_IN_CHECK_FAILED', message }));
-    await expect(gatewayRouter.createCaller(context).parties.approve({ ...approval, credential: { kind: 'personSignIn', client: { source: 'url', mode: 'document' } } })).rejects.toMatchObject({ message });
+    await gatewayRouter.createCaller(context).parties.approve({ ...approval, credential: { kind: 'personSignIn', client: { source: 'url' } } });
+    expect(additions).toMatchObject([{ client: { source: 'url' }, operatorFleetId: FLEET }]);
   });
 
   it.each([
-    { source: 'url', mode: 'unknown' },
-    { source: 'url', mode: 'document', clientId: 'https://uncontrolled.example/client' },
-    { source: 'url', mode: 'plain', clientId: 'https://uncontrolled.example/client' },
-    { source: 'url', mode: 'plain', clientSecret: 'secret' },
-    { source: 'url', mode: 'plain', registrationAccessToken: 'management' },
-  ])('rejects unavailable document mode and caller-supplied URL identity fields', async (client) => {
+    { source: 'url', mode: 'document' },
+    { source: 'url', clientId: 'https://uncontrolled.example/client' },
+    { source: 'url', clientSecret: 'secret' },
+    { source: 'url', registrationAccessToken: 'management' },
+  ])('rejects a URL mode, which one URL serving both replaced (Q2), and caller-supplied URL identity fields', async (client) => {
     await expect(gatewayRouter.createCaller(aContext(ARGO_COOKIE).context).parties.approve(asSent({ ...approval, credential: { kind: 'personSignIn', client } }))).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });
 });

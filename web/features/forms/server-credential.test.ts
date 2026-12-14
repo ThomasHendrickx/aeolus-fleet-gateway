@@ -50,21 +50,13 @@ describe('the supplied sign-in client form', () => {
 });
 
 
-it('carries a plain gateway URL choice without supplied identity or secret fields', () => {
-  expect(addedServerCredentialOf({ ...TYPED, credentialKind: 'personSignIn', signInClientSource: 'url', signInClientId: 'ignored', signInClientSecret: 'ignored', signInClientAuthMethod: 'client_secret_basic' })).toEqual({ kind: 'personSignIn', client: { source: 'url', mode: 'plain' } });
-});
-
-it.each([
-  ['plain', 'plain'],
-  ['document', 'document'],
-  [undefined, 'plain'],
-] as const)('carries the gateway URL mode %s as %s', (signInClientUrlMode, mode) => {
-  expect(addedServerCredentialOf({ ...TYPED, credentialKind: 'personSignIn', signInClientSource: 'url', ...(signInClientUrlMode === undefined ? {} : { signInClientUrlMode }) })).toEqual({ kind: 'personSignIn', client: { source: 'url', mode } });
+it('carries a gateway URL choice without supplied identity or secret fields', () => {
+  expect(addedServerCredentialOf({ ...TYPED, credentialKind: 'personSignIn', signInClientSource: 'url', signInClientId: 'ignored', signInClientSecret: 'ignored', signInClientAuthMethod: 'client_secret_basic' })).toEqual({ kind: 'personSignIn', client: { source: 'url' } });
 });
 
 describe('the scopes the person adding a server kept (oauth-fixed-clients Q3)', () => {
   it('sends the scopes kept beside the client', () => {
-    expect(addedServerCredentialOf({ ...TYPED, credentialKind: 'personSignIn', signInClientSource: 'url', signInScopes: 'calendar.readonly calendar.events' })).toEqual({ kind: 'personSignIn', client: { source: 'url', mode: 'plain' }, keptScopes: ['calendar.readonly', 'calendar.events'] });
+    expect(addedServerCredentialOf({ ...TYPED, credentialKind: 'personSignIn', signInClientSource: 'url', signInScopes: 'calendar.readonly calendar.events' })).toEqual({ kind: 'personSignIn', client: { source: 'url' }, keptScopes: ['calendar.readonly', 'calendar.events'] });
   });
 
   it('sends none kept when every scope was unticked', () => {
