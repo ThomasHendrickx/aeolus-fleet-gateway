@@ -29,6 +29,19 @@ afterAll(async () => {
 });
 
 describe("Slack workspaces in the gateway's vault", () => {
+  it('seals workspace and app credentials', async () => {
+    const workspace = aSlackWorkspace({ fleetId: ACME });
+    await createPrismaSlackWorkspaces(prisma).save(workspace);
+    await createPrismaSlackApps(prisma).save({ ...BOT, bot: { token: 'test-bot', userId: 'U0A01' } });
+    const keptWorkspace = await prisma.slackWorkspace.findUniqueOrThrow({ where: { fleetId: ACME } });
+    const keptApp = await prisma.slackApp.findUniqueOrThrow({ where: { fleetId_appId: { fleetId: ACME, appId: BOT.appId } } });
+    expect(keptWorkspace.configAccessToken === workspace.token.accessToken).toBe(false);
+    expect(keptWorkspace.configRefreshToken === workspace.token.refreshToken).toBe(false);
+    expect(keptApp.clientSecret === BOT.clientSecret).toBe(false);
+    expect(keptApp.signingSecret === BOT.signingSecret).toBe(false);
+    expect(keptApp.botToken === 'test-bot').toBe(false);
+  });
+
   it('keeps a workspace per fleet, read back whole, and lists the ones whose token Slack has not refused', async () => {
     const workspaces = createPrismaSlackWorkspaces(prisma);
     await workspaces.save(aSlackWorkspace({ fleetId: ACME }));

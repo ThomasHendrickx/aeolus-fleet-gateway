@@ -37,6 +37,13 @@ beforeEach(async () => {
 const aConfig = (overrides: Partial<PushConfig> = {}): PushConfig => ({ ...SUPPLIER, taskId: 'task-1', id: 'hook-1', url: 'https://hooks.supplier.example/a2a', token: 'tok-1', authentication: { scheme: 'Bearer', credentials: 'secret-1' }, createdAt: AT, noticedMark: 'm0', isFollowing: true, ...overrides });
 
 describe("an A2A client's push configs in Postgres (slice 4)", () => {
+  it('seals webhook credentials', async () => {
+    await createPrismaPushStore(prisma).save(aConfig());
+    const row = await prisma.a2aPushConfig.findFirstOrThrow({ where: { fleetId: FLEET } });
+    expect(row.token === 'tok-1').toBe(false);
+    expect(JSON.stringify(row.authentication).includes('secret-1')).toBe(false);
+  });
+
   it('keeps a config with its credentials, one per task and id, the latest set', async () => {
     const store = createPrismaPushStore(prisma);
     await store.save(aConfig({ token: 'old' }));

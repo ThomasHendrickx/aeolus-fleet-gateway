@@ -39,6 +39,18 @@ afterAll(async () => {
 });
 
 describe("the party grants in the gateway's database", () => {
+  it('seals party client and grant secrets', async () => {
+    const party = anAttioParty({ fleetId: ACME });
+    await createPrismaPartyStore(prisma).save(party);
+    const grant = aPartyGrant({ fleetId: ACME });
+    await createPrismaPartyGrants(prisma).keep(grant);
+    const stored = await prisma.partyGrant.findFirstOrThrow({ where: { fleetId: ACME, party: grant.party } });
+    expect(stored.accessToken === grant.accessToken).toBe(false);
+    expect(stored.refreshToken === grant.refreshToken).toBe(false);
+    const client = await prisma.party.findFirstOrThrow({ where: { fleetId: ACME, name: party.name } });
+    expect(JSON.stringify(client.credential).includes(ATTIO_CLIENT.clientSecret ?? '')).toBe(false);
+  });
+
   it('keeps a grant, found by its person and by its outside account, in its fleet only', async () => {
     const grants = createPrismaPartyGrants(prisma);
 
