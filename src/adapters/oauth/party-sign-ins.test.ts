@@ -57,6 +57,13 @@ describe('the authorize address', () => {
     expect({ accessType: url.searchParams.get('access_type'), prompt: url.searchParams.get('prompt') }).toEqual({ accessType: 'offline', prompt: 'consent' });
   });
 
+  it("keeps a non-Google endpoint's own prompt that is not Google's offline pair, as prompt=login (OpenID Connect Core 3.1.2.1)", () => {
+    const client = { ...ATTIO_CLIENT, authorizationEndpoint: 'https://app.attio.com/oidc/authorize?prompt=login' };
+    const url = new URL(createPartySignIns().authorizeUrl(client, { ...asked, isOfflineAccessAsked: false }));
+
+    expect({ accessType: url.searchParams.get('access_type'), prompt: url.searchParams.get('prompt') }).toEqual({ accessType: null, prompt: 'login' });
+  });
+
   it('asks neither otherwise, even where the authorization endpoint already names them, keeping its other parameters', () => {
     const client = { ...ATTIO_CLIENT, authorizationEndpoint: 'https://app.attio.com/oidc/authorize?tenant=acme&access_type=offline&prompt=consent' };
     const url = new URL(createPartySignIns().authorizeUrl(client, { ...asked, isOfflineAccessAsked: false }));
