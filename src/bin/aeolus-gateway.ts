@@ -9,12 +9,13 @@
 import { fileURLToPath } from 'node:url';
 
 import { requireCoreVersion } from '../adapters/fleet/core-version.js';
+import { maintainCredentials } from '../adapters/prisma/credential-maintenance.js';
 import { MigrationError, migrateDatabase } from '../adapters/prisma/migrate.js';
 import { startNextWebApp } from '../adapters/web/next-web-app.js';
 import { createGatewayApp } from '../app.js';
 import { ConfigError, loadConfig, loadDatabaseUrl } from '../config.js';
 
-const USAGE = 'Usage: aeolus-gateway start | migrate';
+const USAGE = 'Usage: aeolus-gateway start | migrate | seal-credentials | rotate-credentials';
 
 /** The web app's folder, at the package's root beside src and dist. */
 const WEB_DIR = new URL('../../web', import.meta.url);
@@ -63,13 +64,25 @@ async function start(): Promise<void> {
 }
 
 try {
-  switch (process.argv[2] ?? '') {
+  const command = process.argv[2] ?? '';
+  switch (command) {
     case 'start':
       await start();
       break;
     case 'migrate':
       await migrateDatabase(loadDatabaseUrl(process.env));
       break;
+    case 'seal-credentials':
+    case 'rotate-credentials': {
+      const databaseUrl = loadDatabaseUrl(process.env);
+      try {
+        await maintainCredentials(databaseUrl, { mode: command, environment: process.env });
+      } catch {
+        process.stderr.write('Gateway credential maintenance failed. Check the deployment keys, stored credentials and database before resuming writers.\n');
+        process.exitCode = 1;
+      }
+      break;
+    }
     default:
       process.stderr.write(`${USAGE}\n`);
       process.exitCode = 2;
