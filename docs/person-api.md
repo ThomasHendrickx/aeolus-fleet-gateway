@@ -10,7 +10,7 @@ Person clients call the gateway's tRPC API at `/trpc`, signed in as the person's
 
 The gateway makes one bounded `ship.lookup` read with the person's crew token, without discovery, a ship list or the full statement. Core's `messages:send` scope and current network rules decide visibility. The read keeps no cached copy and marks nothing seen. It stays a single-resource read at the fleet scale target of 3,000 ships and 10,000,000 messages.
 
-The lookup requires core/common 0.44.0 or later. The gateway requires 0.46.1.
+The lookup requires core/common 0.44.0 or later. The gateway requires 0.54.0.
 
 ## Agent meetings
 
@@ -66,3 +66,16 @@ The app displays the fleet name and the event's sentence. No contribution text, 
 Meeting pushes use the alerts and notices setting (`stay-aware:web-push`), including when the person turned it on. The messages setting does not enable them. Quiet hours and quiet ships apply, and a focused person page shows the delivery without sending a push. Wake windows and Slack hand-over rules apply. A contribution never sends a web push, even with messages enabled.
 
 The client reads the meeting with `people.meeting({ meetingId, cursor? })`. This returns a page of contributions and the person's mic standing. `people.contribute` sends the person's contribution, and `people.mic` requests, withdraws or releases their mic as core allows.
+
+## Media
+
+These routes use the same account sign-in and fleet selection as the person API. The gateway streams each transfer as the person's ship through core's public ship contract, with under 1 MB held per transfer. Core/common 0.54.0 or later is required.
+
+- `POST /people/media` takes the raw file body. Send `Content-Type`, the exact byte count in `Content-Length`, and `Idempotency-Key`. Optionally send the percent-encoded UTF-8 name in `Aeolus-Media-Name` (up to 255 characters before encoding). Success returns `{ mediaId }`. Reuse the key when retrying the same file.
+- `GET /people/media/<messageId>/<mediaId>` streams a file named by a message the person ship may read, with core's content type and byte count. Fetching marks nothing seen.
+
+Both routes pass through core's refusal status and JSON code and message. For example, an upload can answer `MEDIA_TOO_LARGE`, `MEDIA_STORAGE_LIMIT`, `MEDIA_NOT_AVAILABLE`, `MEDIA_STORE_UNAVAILABLE` or `KEY_UNAVAILABLE`. Core controls who can read or name a file.
+
+`people.send` and `people.contribute` take optional `media`, an ordered list of one to ten distinct media IDs. The payload can be empty when the message names media. If core refuses a send that names media, `error.data.fleetCode` carries the core code alongside the standard tRPC error fields. For example, `MEDIA_NOT_FOUND` means the person ship cannot name a file in that list. Core 0.54.0 does not identify which file it refused. `people.sendTo` lists reachable recipients.
+
+`people.exchange`, `people.exchanges` (the chat list), `people.record`, `people.item`, and `people.meeting` include `media` on messages that name files. Each entry has `id`, `name` (which can be null), `contentType` and `bytes`. Fetch a file using the containing message's ID and the media entry's ID.

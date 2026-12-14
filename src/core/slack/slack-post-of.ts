@@ -113,9 +113,9 @@ function askingOf(delivery: PersonDelivery, bridgeUrl: string): Asking | undefin
     const listed = isAnyCut ? `\n\n${options.map(({ key, label }) => `${LISTED_OPTION_PREFIX(key)}${escaped(label)}`).join('\n')}` : '';
     return {
       body: `${slackMarkupOf(question.context)}${listed}`,
-      aside: `${escaped(senderName)} picks ${String(question.pick.option)}: ${escaped(question.pick.why)}`,
+      aside: question.pick === undefined ? null : `${escaped(senderName)} picks ${String(question.pick.option)}: ${escaped(question.pick.why)}`,
       footer: `${openInBridge} · reply in the thread to add a note`,
-      buttons: options.map(({ key, text }) => ({ text: text.length > BUTTON_TEXT_MAX_LENGTH ? `${text.slice(0, BUTTON_TEXT_MAX_LENGTH - ELLIPSIS.length)}${ELLIPSIS}` : text, option: key, isPicked: key === question.pick.option })),
+      buttons: options.map(({ key, text }) => ({ text: text.length > BUTTON_TEXT_MAX_LENGTH ? `${text.slice(0, BUTTON_TEXT_MAX_LENGTH - ELLIPSIS.length)}${ELLIPSIS}` : text, option: key, isPicked: key === question.pick?.option })),
     };
   }
   const stepSchemaOf = STEP_SCHEMAS.get(essence);

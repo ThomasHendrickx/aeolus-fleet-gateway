@@ -14,11 +14,13 @@ import { createRefreshingPersonDoor } from './core/people/refreshing-person-door
 import { randomUUID } from 'node:crypto';
 
 import { FLEET_HEADER, idSchema, type FleetId } from '@aeolus-fleet/common';
+import { TRPCError } from '@trpc/server';
 import { fastifyTRPCPlugin, type FastifyTRPCPluginOptions } from '@trpc/server/adapters/fastify';
-import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyRequest, type FastifyServerOptions } from 'fastify';
 
 import { sha256RequestHasher } from './adapters/crypto/request-hasher.js';
 import { createFleetConsoleSessions } from './adapters/fleet/console-sessions.js';
+import { createPersonMediaDoor } from './adapters/fleet/person-media-door.js';
 import { createRestFleetDoor } from './adapters/fleet/rest-fleet-door.js';
 import { runningVersion } from './adapters/http/version.js';
 import { checkDatabase, createPrismaClient } from './adapters/prisma/client.js';
@@ -81,7 +83,8 @@ import { createRunParty } from './core/mcp-out/run-party.js';
 import { createPrismaCalls } from './adapters/prisma/calls.js';
 import { sleep } from './adapters/timers/sleep.js';
 import { createPartyWorkers } from './party-workers.js';
-import { gatewayRouter, WAITING_SECRET_HEADER, type Context, type GatewayRouter } from './adapters/trpc/router.js';
+import { gatewayRouter, requirePersonCaller, WAITING_SECRET_HEADER, type Context, type GatewayRouter } from './adapters/trpc/router.js';
+import { registerPersonMediaRoutes } from './adapters/http/person-media-routes.js';
 import { registerFrontDoor, type WebApp } from './adapters/http/front-door.js';
 import { registerOpenAiAppsChallenge } from './adapters/http/openai-apps-challenge.js';
 import { createChangeHub } from './adapters/http/live.js';
@@ -216,6 +219,7 @@ import { createAccountTokenOf, type AccountTokenOf } from './core/sign-in/accoun
 import { err } from './core/shared/result.js';
 import { createEndSignIns } from './core/sign-in/end-sign-ins.js';
 import { createAnswerDelivery } from './core/people/answer-delivery.js';
+import { personCrewOf } from './core/people/person-crew.js';
 import { createCrewPersonShip } from './core/people/crew-person-ship.js';
 import { createCountBasket } from './core/people/count-basket.js';
 import { createDoneDelivery } from './core/people/done-delivery.js';
@@ -954,6 +958,7 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
     const changes = inboxChanges;
     const asCrew = { crewPersonShip: createCrewPersonShip({ accountTokenOf, connections, door, crews, clock }), crews, door: personDoor, held: heldDeliveries };
     return {
+      mediaCrew: asCrew.crewPersonShip,
       readInbox: createReadInbox({ ...asCrew, opened, routes, defaults: routingDefaults, connections }),
       readInboxState: createReadInboxState({ ...asCrew, opened }),
       readWaitingCount: createReadWaitingCount({ ...asCrew, opened }),
@@ -1326,6 +1331,33 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
     ...(signIn === undefined ? {} : { readAuthorization, watchWaiting: signIn.watchWaiting }),
   });
 
+  const contextOfRequest = (req: FastifyRequest) => contextFor({
+    cookie: req.headers.cookie,
+    crewToken: req.headers.authorization?.startsWith(BEARER) === true ? req.headers.authorization.slice(BEARER.length) : undefined,
+    signIn: cookieValueOf(SHARED_SIGN_IN_COOKIE, req.headers.cookie),
+    fleetInView: idSchema('fleet').safeParse(req.headers[FLEET_HEADER]).data,
+    installationTokenSent: typeof req.headers['x-aeolus-installation-token'] === 'string' ? req.headers['x-aeolus-installation-token'] : undefined,
+    waitingSecret: typeof req.headers[WAITING_SECRET_HEADER] === 'string' ? req.headers[WAITING_SECRET_HEADER] : undefined,
+  });
+
+  if (person !== undefined) {
+    registerPersonMediaRoutes(server, {
+      door: createPersonMediaDoor(options.fleetUrl),
+      crewToken: async (request) => {
+        const context = contextOfRequest(request);
+        const actor = await authenticateActor({ cookie: context.cookie, crewToken: context.crewToken, signIn: context.signIn, fleetId: context.fleetInView });
+        if (!actor.isOk) throw new TRPCError({ code: 'UNAUTHORIZED', message: actor.error.message });
+        const { caller } = await requirePersonCaller({ ...context, actor: actor.value, fleetId: actor.value.fleetId });
+        const crew = await personCrewOf(person.mediaCrew, caller);
+        if (!crew.isOk) {
+          const code = crew.error.kind === 'SIGNED_OUT' ? 'UNAUTHORIZED' : crew.error.kind === 'NOT_A_PERSON' ? 'FORBIDDEN' : 'SERVICE_UNAVAILABLE';
+          throw new TRPCError({ code, message: crew.error.message });
+        }
+        return crew.value.crewToken;
+      },
+    });
+  }
+
   const trpc: FastifyTRPCPluginOptions<GatewayRouter> = {
     prefix: '/trpc',
     trpcOptions: {
@@ -1335,15 +1367,7 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
           server.log.error({ err: error.cause ?? error, path }, 'procedure failed');
         }
       },
-      createContext: ({ req }) =>
-        contextFor({
-          cookie: req.headers.cookie,
-          crewToken: req.headers.authorization?.startsWith(BEARER) === true ? req.headers.authorization.slice(BEARER.length) : undefined,
-          signIn: cookieValueOf(SHARED_SIGN_IN_COOKIE, req.headers.cookie),
-          fleetInView: idSchema('fleet').safeParse(req.headers[FLEET_HEADER]).data,
-          installationTokenSent: typeof req.headers['x-aeolus-installation-token'] === 'string' ? req.headers['x-aeolus-installation-token'] : undefined,
-          waitingSecret: typeof req.headers[WAITING_SECRET_HEADER] === 'string' ? req.headers[WAITING_SECRET_HEADER] : undefined,
-        }),
+      createContext: ({ req }) => contextOfRequest(req),
     },
   };
   void server.register(fastifyTRPCPlugin, trpc);

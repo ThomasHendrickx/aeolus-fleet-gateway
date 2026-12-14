@@ -87,7 +87,7 @@ describe('Your fleet beside Bridge home, drawn by Harbour from @aeolus-fleet/ui'
 
     expect([
       whenNothingWaits.includes('<div class="lg:hidden"><div class="@container min-w-0" data-testid="harbour-numbers"'),
-      whenNothingWaits.includes('<div class="max-lg:hidden"><section aria-label="Harbour"'),
+      /<div class="max-lg:hidden"><div[^>]*data-testid="harbour"/.test(whenNothingWaits),
       whileSomethingWaits.includes('data-testid="bridge-your-fleet" class="max-lg:hidden'),
     ]).toEqual([true, true, true]);
   });

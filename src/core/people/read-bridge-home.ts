@@ -17,7 +17,7 @@ import { itemStateOf, type ItemState } from './item-state.js';
 import { asPersonCrew, withOwnRefusal, type PersonCaller, type PersonCrewError } from './person-crew.js';
 import type { HeldDeliveries } from './held-deliveries.js';
 import { endStale } from './open-delivery.js';
-import type { InboxChanges, OpenedDeliveries, OpenedDelivery, PersonCrews, PersonShipDoor } from './ports.js';
+import type { InboxChanges, OpenedDeliveries, OpenedDelivery, PersonCrews, PersonDelivery, PersonShipDoor } from './ports.js';
 import { waitingFor } from './read-inbox.js';
 import { RECORD_PAGE_SIZE, SEALED_TITLE } from './read-record.js';
 import { placesOf } from './item-places.js';
@@ -48,6 +48,8 @@ export interface HomeItem extends InboxEntry {
 
 /** A plain message on Bridge home (#242): an item with the text after its first line, cut to the longest Bridge lists. */
 export interface HomeMessage extends HomeItem {
+  readonly media?: PersonDelivery['media'];
+  readonly messageId?: PersonDelivery['messageId'];
   readonly excerpt: string;
 }
 
@@ -212,12 +214,12 @@ export function createReadBridgeHome(deps: {
       .filter(({ contentType }) => isPlainMessage(contentType))
       .flatMap((delivery) => {
         const item = taken.find(({ deliveryId }) => deliveryId === delivery.deliveryId);
-        return item === undefined ? [] : [{ ...item, excerpt: excerptOf(delivery.payload) }];
+        return item === undefined ? [] : [{ ...item, excerpt: excerptOf(delivery.payload), ...(delivery.media === undefined ? {} : { media: delivery.media, messageId: delivery.messageId }) }];
       });
     const seenMessages: HomeMessage[] = (await Promise.all(
       seen.filter(({ deliveryId }) => isPlainMessage(openedTypes.get(deliveryId) ?? '')).map(async (item) => {
         const message = await openedMessageOf(item.deliveryId);
-        return message?.meetingId != null ? [] : [{ ...item, excerpt: excerptOf(message?.payload ?? '') }];
+        return message?.meetingId != null ? [] : [{ ...item, excerpt: excerptOf(message?.payload ?? ''), ...(message?.media === undefined ? {} : { media: message.media, messageId: message.messageId }) }];
       }),
     )).flat();
     return ok({

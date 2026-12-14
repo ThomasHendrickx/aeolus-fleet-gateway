@@ -32,6 +32,7 @@ function aListedShip(id: string, name: string) {
     retiredAt: null,
     ownerShipId: null,
     openAlertCount: 0,
+    pluginReads: null,
     activity: null,
   };
 }
