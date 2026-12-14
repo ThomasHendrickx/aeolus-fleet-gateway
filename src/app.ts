@@ -1126,7 +1126,7 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
   const argoInboxInSlack = createRoundWorker({ name: "argo's inbox in Slack", round: showArgoInboxInSlack, sleep, intervalMs: POLL_MS, log: server.log });
   const slackShips = createSlackShips({ fleetUrl: options.fleetUrl, crewTokenOf: async (fleetId) => (await connections.find(fleetId))?.crewToken, ships: createFleetShips(options.fleetUrl), asActor: createProxyShipsAsActor(options.fleetUrl) });
   // Which outside party a ship is the proxy ship of: a fleet has few parties.
-  const proxyShips: ProxyShipKinds = { kindOf: async (fleetId, shipId) => (await parties.list(fleetId)).find((party) => party.proxyShipId === shipId)?.kind };
+  const proxyShips: ProxyShipKinds = { kindOf: async (fleetId, shipId) => (await partyStatus.list(fleetId)).find((party) => party.proxyShipId === shipId)?.kind };
   const slackAddresses = { installRedirectUrl, eventsUrl: `${issuer}${SLACK_EVENTS_PATH}`, actionsUrl: `${issuer}${SLACK_ACTIONS_PATH}`, linkRedirectUrl };
   const slack: Context['slack'] = {
     readSlack: createReadSlack({ workspaces: slackWorkspaceStatus, apps: slackAppStatus, ships: slackShips }),
