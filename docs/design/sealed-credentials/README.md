@@ -131,3 +131,12 @@ The initial cutover seals the plaintext rows in section 3 and removes their plai
 | 3. Maintenance cutover and rotation | An operator can convert the full vault and replace its key with all writers paused. Database tests cover rollback, interruption before and after commit, and restart with the correct key. Document the backup and key retention steps. |
 
 Deploy the sealed storage and maintenance tooling together. Run the cutover before starting gateway processes that use sealed storage.
+
+## 7. Deployment maintenance
+
+1. Pause and drain every gateway process, including workers. Keep traffic and jobs paused through the credential check.
+2. Before the first cutover, track all pre-cutover backups, replicas and dumps that hold plaintext until they are retired. For rotation, retain the previous key in the deployment secret store separately from the backups that require it until those backups expire.
+3. Run `aeolus-gateway migrate` from the release that ships both sealed storage and the maintenance commands. Supply the gateway's usual `DATABASE_URL` through the deployment environment.
+4. Inject the target 32-byte base64url key as `GATEWAY_CREDENTIAL_KEY` through the deployment secret store. On first cutover run `aeolus-gateway seal-credentials` against the pre-sealing vault. For a replacement also inject the current key as `GATEWAY_PREVIOUS_CREDENTIAL_KEY` for the maintenance process and run `aeolus-gateway rotate-credentials`.
+5. Require a zero exit status. If the command fails or its exit status is lost, keep writers paused, resolve the error and rerun the same command with the same keys. Each command leaves fields that authenticate under the target key unchanged. Rotation requires every remaining credential to authenticate under the current key.
+6. Start the new gateway and workers with `GATEWAY_CREDENTIAL_KEY` set to the target key. Keep the previous key out of their environments. With general traffic and jobs still paused, check that the gateway can use a converted credential in a read-only outside operation, then resume writes. Verify restored historical backups with the key that was in use when each backup was taken.
