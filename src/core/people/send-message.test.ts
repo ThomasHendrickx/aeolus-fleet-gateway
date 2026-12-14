@@ -75,6 +75,21 @@ describe('a person sends a message as their person ship', () => {
     });
   });
 
+  it('keeps the core code when it refuses a message naming a media file', async () => {
+    const { sendMessage, refusals } = sending();
+    refusals.send.push({ code: 'MEDIA_NOT_FOUND', message: 'No such media' });
+
+    const sent = await sendMessage({
+      caller: CHARLOTTE_GRANT,
+      to: { kind: 'ship', name: 'tracker' },
+      contentType: 'text/plain',
+      payload: '',
+      media: ['med_01m3tbfspe96yf1rnr4ank0001'],
+    });
+
+    expect(sent).toMatchObject({ isOk: false, error: { kind: 'SEND_REFUSED', fleetCode: 'MEDIA_NOT_FOUND' } });
+  });
+
   it('says the fleet did not answer, not that it refused, so the person may send again under the same key', async () => {
     const { sendMessage, refusals } = sending();
     refusals.send.push({ code: 'UNAVAILABLE', message: 'The fleet did not answer: fetch failed' });
