@@ -143,7 +143,7 @@ async function callOnce<T>(fleetUrl: string, request: FleetCall<T>): Promise<Res
 }
 
 /** A delivery to a person ship as the gateway shows it, with its headline and the questions and steps it asks and withdraws read from its payload. */
-function personDeliveryOf({ deliveryId, messageId, senderShipId, senderName, contentType, payload, sentAt, inReplyTo, meetingId, senderStatus }: ReceivedDelivery): PersonDelivery {
+function personDeliveryOf({ deliveryId, messageId, senderShipId, senderName, contentType, payload, media, sentAt, inReplyTo, meetingId, senderStatus }: ReceivedDelivery): PersonDelivery {
   const asked = askedQuestionOf({ contentType, payload });
   const replacingStep = isStepReplacementContentType(contentType) ? parsedOf(replacingStepSchema, payload) : undefined;
   return {
@@ -153,12 +153,13 @@ function personDeliveryOf({ deliveryId, messageId, senderShipId, senderName, con
     senderName,
     contentType,
     payload,
+    ...(media === undefined ? {} : { media }),
     headline: itemHeadlineOf({ contentType, payload }),
     askedQuestionId: asked?.id ?? null,
     withdrawnQuestionId: withdrawalOf({ contentType, payload })?.questionId ?? null,
     stepId: replacingStep?.step.id ?? (jobOf(contentType) === 'do' ? (parsedOf(stepIdSchema, payload) ?? null) : null),
     withdrawnStepId: replacingStep?.stepId ?? (isStepWithdrawalContentType(contentType) ? (parsedOf(withdrawnStepIdSchema, payload) ?? null) : null),
-    pick: asked?.pick.option ?? null,
+    pick: asked?.pick?.option ?? null,
     stepLink: (replacingStep === undefined ? (jobOf(contentType) === 'do' ? parsedOf(stepLinkSchema, payload) : undefined) : parsedOf(replacingStepLinkSchema, payload)) ?? null,
     sentAt: new Date(sentAt),
     inReplyTo,
@@ -198,7 +199,7 @@ function meetingReadOf(read: MeetingOutput): MeetingRead {
       requests: read.mic.requests.map(({ ship, requestedAt }) => ({ ship: meetingShipOf(ship), requestedAt: new Date(requestedAt) })),
     },
     contributions: {
-      items: read.contributions.items.map(({ messageId, sender, contentType, payload, sentAt }) => ({ messageId, sender: meetingShipOf(sender), contentType, payload, sentAt: new Date(sentAt) })),
+      items: read.contributions.items.map(({ messageId, sender, contentType, payload, media, sentAt }) => ({ messageId, sender: meetingShipOf(sender), contentType, payload, ...(media === undefined ? {} : { media }), sentAt: new Date(sentAt) })),
       nextCursor: read.contributions.nextCursor,
     },
   };
@@ -437,8 +438,8 @@ export function createRestFleetDoor(
         const found = await call({ path: '/ship/discover', method: 'GET', crewToken, answers: discoverOutputSchema });
         return found.isOk ? ok({ ships: found.value.ships.map(({ id, name, type, kind, statement }) => ({ id, name, type, kind, statement })), types: found.value.types }) : found;
       },
-      send: (crewToken, { to, callId, contentType, payload, idempotencyKey }) =>
-        call({ path: '/ship/send', method: 'POST', crewToken, body: { selector: to, ...(callId === undefined ? {} : { callId }), contentType, payload, idempotencyKey }, answers: sendOutputSchema }),
+      send: (crewToken, { to, callId, contentType, payload, media, idempotencyKey }) =>
+        call({ path: '/ship/send', method: 'POST', crewToken, body: { selector: to, ...(callId === undefined ? {} : { callId }), contentType, payload, media, idempotencyKey }, answers: sendOutputSchema }),
     },
     meetingCalls: {
       openCall: (crewToken, input) => call({ path: '/ship/openCall', method: 'POST', crewToken, body: input, answers: openCallOutputSchema }),

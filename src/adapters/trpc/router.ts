@@ -13,7 +13,7 @@ import type { ReadUnseenContributions } from '../../core/meetings/read-unseen-co
  */
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 
-import { closeCallInputSchema, addToMeetingInputSchema, openMeetingInputSchema, meetingsCursorSchema, setMicPatternInputSchema, idempotencyKeySchema, idSchema, payloadSchema, scopeNameSchema, shipHandleSchema, type FleetId } from '@aeolus-fleet/common';
+import { closeCallInputSchema, addToMeetingInputSchema, openMeetingInputSchema, meetingsCursorSchema, setMicPatternInputSchema, idempotencyKeySchema, idSchema, namedMediaSchema, payloadSchema, scopeNameSchema, shipHandleSchema, type FleetId } from '@aeolus-fleet/common';
 import { initTRPC, TRPCError } from '@trpc/server';
 import { TRPC_ERROR_CODES_BY_KEY } from '@trpc/server/rpc';
 import { z } from 'zod';
@@ -31,7 +31,7 @@ import type { InstallationMode } from '../../core/installation/ports.js';
 import type { ReadFleet } from '../../core/installation/read-fleet.js';
 import type { IsServed } from '../../core/installation/served.js';
 import type { SetFleetEnabled } from '../../core/installation/set-fleet-enabled.js';
-import type { AccountActor, AuthenticateActor } from '../../core/actors/authenticate-actor.js';
+import type { Actor, AccountActor, AuthenticateActor } from '../../core/actors/authenticate-actor.js';
 import type { ReadOutsideParties, SetOutsideParties } from '../../core/outside-parties/set-outside-parties.js';
 import type { AddClientParty, AddClientPartyRefusal } from '../../core/parties/add-client-party.js';
 import type { ListReachedShips, ListReachedShipsRefusal } from '../../core/a2a-in/list-reached-ships.js';
@@ -282,12 +282,22 @@ function inputMessageOf(invalid: z.ZodError): string {
   return `Check what you filled in: ${fields.join(', ')} is missing or wrong.`;
 }
 
+/** Carries the core code alongside the existing tRPC code for a send naming media. */
+class MediaSendRefusal extends Error {
+  constructor(readonly fleetCode: string) {
+    super(fleetCode);
+  }
+}
+
 const t = initTRPC.context<Context>().create({
   isDev: false,
   sse: { ping: { enabled: true, intervalMs: 10_000 } },
   errorFormatter: ({ shape, error }) => {
     if (error.code === 'INTERNAL_SERVER_ERROR') {
       return { ...shape, message: INTERNAL_ERROR_MESSAGE };
+    }
+    if (error.cause instanceof MediaSendRefusal) {
+      return { ...shape, data: { ...shape.data, fleetCode: error.cause.fleetCode } };
     }
     return error.cause instanceof z.ZodError ? { ...shape, message: inputMessageOf(error.cause) } : shape;
   },
@@ -782,6 +792,16 @@ const quietShipOf = ({ shipId, name, since }: QuietShipView) => ({ shipId, name,
 /** A message a person writes to a ship in Bridge: text or Markdown, as its form says. */
 const MESSAGE_CONTENT_TYPE = 'text/markdown';
 
+const personMessageShape = {
+  payload: payloadSchema,
+  media: namedMediaSchema.optional(),
+  idempotencyKey: z.string().min(1),
+};
+
+function hasPersonMessageContent({ payload, media }: { payload: string; media?: readonly string[] | undefined }): boolean {
+  return payload.length > 0 || media !== undefined;
+}
+
 /** A contribution a person writes on the pages: plain text. */
 const CONTRIBUTION_CONTENT_TYPE = 'text/plain';
 
@@ -803,13 +823,14 @@ function isTRPCErrorCode(code: string): code is TRPCError['code'] {
   return Object.hasOwn(TRPC_ERROR_CODES_BY_KEY, code);
 }
 
-function personAnswerOf<T>(answered: Result<T, { kind: keyof typeof PERSON_CODES; message: string } | { kind: 'MEETING_REFUSED' | 'LOOKUP_REFUSED'; code: string; message: string }>): T {
+function personAnswerOf<T>(answered: Result<T, { kind: keyof typeof PERSON_CODES; message: string; fleetCode?: string } | { kind: 'MEETING_REFUSED' | 'LOOKUP_REFUSED'; code: string; message: string }>): T {
   if (!answered.isOk) {
     const refusal = answered.error;
     const code = 'code' in refusal
       ? (isTRPCErrorCode(refusal.code) ? refusal.code : 'BAD_GATEWAY')
       : PERSON_CODES[refusal.kind];
-    throw new TRPCError({ code, message: refusal.message });
+    const cause = 'fleetCode' in refusal && refusal.fleetCode !== undefined ? new MediaSendRefusal(refusal.fleetCode) : undefined;
+    throw new TRPCError({ code, message: refusal.message, cause });
   }
   return answered.value;
 }
@@ -826,6 +847,11 @@ function personCallerOf({ fleetId, personShipId }: AccountActor, accountToken: s
  * reads and crews nothing there.
  */
 const personProcedure = actorProcedure.use(async ({ ctx, next }) => {
+  const { person, caller } = await requirePersonCaller(ctx);
+  return next({ ctx: { person, caller } });
+});
+
+export async function requirePersonCaller(ctx: Context & { actor: Actor; fleetId: FleetId }) {
   await refuseUnlessServed(ctx);
   if (ctx.actor.kind !== 'account' || ctx.person === undefined) {
     throw new TRPCError({ code: 'FORBIDDEN', message: "Only a person signed in to the gateway's pages has a person ship's deliveries here" });
@@ -833,8 +859,8 @@ const personProcedure = actorProcedure.use(async ({ ctx, next }) => {
   if (ctx.actor.accountToken === null) {
     throw new TRPCError({ code: 'FORBIDDEN', message: "Open the gateway's pages, signed in with your account, to read your person ship's deliveries" });
   }
-  return next({ ctx: { person: ctx.person, caller: personCallerOf(ctx.actor, ctx.actor.accountToken) } });
-});
+  return { person: ctx.person, caller: personCallerOf(ctx.actor, ctx.actor.accountToken) };
+}
 
 /** The person ship of a person signed in to the pages, as their sign-in names it (wake a person, W6). */
 function personShipOf(caller: PersonCaller): PersonShip {
@@ -1680,18 +1706,18 @@ export const gatewayRouter = t.router({
       .query(async ({ ctx, input }) => ({ ...meetingViewOf(personAnswerOf(await ctx.person.readMeeting({ caller: ctx.caller, ...input }))), personShipId: personShipOf(ctx.caller).shipId })),
     /** Contributes to a meeting, once under the page's key; the fleet takes it while they hold the mic or moderate. */
     contribute: personProcedure
-      .input(z.strictObject({ meetingId: idSchema('meeting'), payload: payloadSchema.min(1), idempotencyKey: z.string().min(1) }))
-      .mutation(async ({ ctx, input: { meetingId, payload, idempotencyKey } }) =>
-        personAnswerOf(await ctx.person.sendMessage({ caller: ctx.caller, to: { kind: 'meeting', meetingId }, contentType: CONTRIBUTION_CONTENT_TYPE, payload, idempotencyKey })),
+      .input(z.strictObject({ meetingId: idSchema('meeting'), ...personMessageShape }).refine(hasPersonMessageContent, 'Write a message or name a media file'))
+      .mutation(async ({ ctx, input: { meetingId, payload, media, idempotencyKey } }) =>
+        personAnswerOf(await ctx.person.sendMessage({ caller: ctx.caller, to: { kind: 'meeting', meetingId }, contentType: CONTRIBUTION_CONTENT_TYPE, payload, media, idempotencyKey })),
       ),
     /** Who they can send a message to from Bridge (aeolus-fleet #1547): the ships their person ship may send to now, and its name. */
     lookup: personProcedure.input(z.union([z.strictObject({ name: z.string().min(1) }), z.strictObject({ id: idSchema('ship') })])).query(async ({ ctx, input }) => personAnswerOf(await ctx.person.lookupShip({ caller: ctx.caller, target: input }))),
     sendTo: personProcedure.query(async ({ ctx }) => personAnswerOf(await ctx.person.readSendTo(ctx.caller))),
     /** Sends a ship a message from Bridge as their person ship, once under the page's key; it answers once the fleet stored it. */
     send: personProcedure
-      .input(z.strictObject({ to: z.string().min(1), payload: payloadSchema.min(1), idempotencyKey: z.string().min(1) }))
-      .mutation(async ({ ctx, input: { to, payload, idempotencyKey } }) =>
-        personAnswerOf(await ctx.person.sendMessage({ caller: ctx.caller, to: { kind: 'ship', name: to }, contentType: MESSAGE_CONTENT_TYPE, payload, idempotencyKey })),
+      .input(z.strictObject({ to: z.string().min(1), ...personMessageShape }).refine(hasPersonMessageContent, 'Write a message or name a media file'))
+      .mutation(async ({ ctx, input: { to, payload, media, idempotencyKey } }) =>
+        personAnswerOf(await ctx.person.sendMessage({ caller: ctx.caller, to: { kind: 'ship', name: to }, contentType: MESSAGE_CONTENT_TYPE, payload, media, idempotencyKey })),
       ),
     /** Their own mic call: request it, withdraw the request, or release the mic they hold. */
     mic: personProcedure

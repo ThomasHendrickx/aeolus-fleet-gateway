@@ -1,11 +1,12 @@
 import { fleetLimitsOutputSchema } from '@aeolus-fleet/common';
+import { z } from 'zod';
 
 import type { FleetRetention } from '../../core/people/ports.js';
 import { err, ok } from '../../core/shared/result.js';
 import { readAs } from './actor-door.js';
 
 /** Of fleet.limits the gateway keeps the retention alone. */
-const retentionSchema = fleetLimitsOutputSchema.pick({ retention: true });
+const retentionSchema = z.object({ retention: fleetLimitsOutputSchema.shape.retention.pick({ days: true, keptFrom: true }) });
 
 /**
  * The fleet's retention as the actor reads it, from core's fleet.limits

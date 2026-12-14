@@ -50,6 +50,8 @@ export interface RecordItem extends InboxEntry {
   readonly places: readonly RoutingPlace[];
   readonly contentType: string;
   readonly payload: string;
+  readonly media?: RecordedPersonDelivery['media'];
+  readonly messageId?: RecordedPersonDelivery['messageId'];
   readonly outcome: ShownOutcome | null;
 }
 
@@ -102,6 +104,7 @@ function recordItemOf(delivery: RecordedPersonDelivery, of: { outcome: ItemOutco
     state: itemStateOf(delivery.state),
     contentType: delivery.contentType,
     payload: delivery.payload,
+    ...(delivery.media === undefined ? {} : { media: delivery.media, messageId: delivery.messageId }),
     outcome: of.outcome === undefined ? null : shownOutcomeOf(delivery, { outcome: of.outcome, asking: of.asking }),
   };
 }

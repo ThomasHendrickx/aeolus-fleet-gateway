@@ -24,7 +24,7 @@ function AnsweredOptions({ question, answered }: { question: Question; answered:
               </span>
               {option.detail === '' ? null : <span className="text-caption text-muted-foreground max-md:hidden">{option.detail}</span>}
             </span>
-            {option.key === question.pick.option ? <span className="rounded-sm border border-border px-1.5 text-caption">Their pick</span> : null}
+            {option.key === question.pick?.option ? <span className="rounded-sm border border-border px-1.5 text-caption">Their pick</span> : null}
           </li>
         );
       })}

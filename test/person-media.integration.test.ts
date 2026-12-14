@@ -1,38 +1,37 @@
-import { afterEach, describe, expect, inject, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, inject, it } from 'vitest';
 
 import { type ShipId, openMeetingOutputSchema, putMediaOutputSchema, receiveOutputSchema, sendOutputSchema } from '@aeolus-fleet/common';
-import { GenericContainer, Wait, type StartedTestContainer } from 'testcontainers';
+import { GenericContainer, Wait } from 'testcontainers';
 import { z } from 'zod';
 
 import { createRestFleetDoor } from '../src/adapters/fleet/rest-fleet-door.js';
-import { createPrismaClient, type PrismaClient } from '../src/adapters/prisma/client.js';
+import { createPrismaClient } from '../src/adapters/prisma/client.js';
 import { createPrismaPersonCrews } from '../src/adapters/prisma/person-crews.js';
-import { createGatewayApp, type GatewayApp } from '../src/app.js';
+import { createGatewayApp } from '../src/app.js';
 import { commission, register, signIn } from './support/argo.js';
 import { LOCALSTACK_IMAGE } from './support/container-images.js';
+import { stopContainer } from './support/stop-container.js';
 import { testRunLabels } from './support/test-run-labels.js';
 import { migratedDatabase } from './support/database.js';
-import { charlotteIn, PAGASAE_APP_CLIENT, PAGASAE_CLIENT, startFakePagasae, type FakePagasae } from './support/fake-pagasae.js'; // privacy-guard: allow private-repo
+import { charlotteIn, PAGASAE_APP_CLIENT, PAGASAE_CLIENT, startFakePagasae } from './support/fake-pagasae.js'; // privacy-guard: allow private-repo
 import { aFreePort, startFleetServer, type FleetServer } from './support/fleet-server.js';
 import { TEST_GATEWAY_SECRET } from './support/mcp-client.js';
 
 const SIGN_IN = 'charlotte-shared-sign-in';
 
 let fleet: FleetServer;
-let pagasae: FakePagasae; // privacy-guard: allow private-repo
-let app: GatewayApp;
-let prisma: PrismaClient;
+const closeFixture: (() => Promise<void>)[] = [];
 let address: string;
 let fleetId: string;
 
-let store: StartedTestContainer | undefined;
 let tracker: string;
 let trackerId: ShipId;
 
 async function start(environment?: Record<string, string>) {
   fleet = await startFleetServer(inject('postgresUrl'), { ...(environment === undefined ? {} : { environment }) });
+  closeFixture.unshift(() => fleet.stop());
   const cookie = await signIn(fleet);
-  const charlotteCrew = await register(fleet, await commission(fleet, { cookie, ship: { name: 'charlotte', type: 'person', kind: 'person' } }));
+  const charlotteCrew = await register(fleet, await commission(fleet, { cookie, ship: { name: 'charlotte', type: 'person', kind: 'person', scopes: ['meetings:open'] } }));
   const trackerShip = await commission(fleet, { cookie, ship: { name: 'tracker', type: 'issue-tracker', kind: 'app' } });
   trackerId = trackerShip.shipId;
   tracker = await register(fleet, trackerShip);
@@ -42,14 +41,16 @@ async function start(environment?: Record<string, string>) {
   }
   fleetId = who.value.fleetId;
   const databaseUrl = await migratedDatabase(inject('postgresUrl'));
-  prisma = createPrismaClient(databaseUrl);
+  const prisma = createPrismaClient(databaseUrl);
+  closeFixture.unshift(() => prisma.$disconnect());
   // The gateway crewed Charlotte's person ship at an earlier sign-in.
   await createPrismaPersonCrews(prisma).save({ fleetId: who.value.fleetId, shipId: who.value.shipId, crewToken: charlotteCrew, crewedAt: new Date() });
-  pagasae = await startFakePagasae(); // privacy-guard: allow private-repo
+  const pagasae = await startFakePagasae(); // privacy-guard: allow private-repo
+  closeFixture.unshift(() => pagasae.stop()); // privacy-guard: allow private-repo
   pagasae.sharedSignIn(SIGN_IN, { ...charlotteIn(pagasae, fleetId), person_ship: who.value.shipId }); // privacy-guard: allow private-repo
   const port = await aFreePort();
   address = `http://127.0.0.1:${String(port)}`;
-  app = createGatewayApp({
+  const app = createGatewayApp({
     databaseUrl,
     fleetUrl: fleet.url,
     logger: false,
@@ -58,17 +59,13 @@ async function start(environment?: Record<string, string>) {
     pagasae: { url: pagasae.url, ...PAGASAE_CLIENT }, // privacy-guard: allow private-repo
     pagasaeApp: PAGASAE_APP_CLIENT, // privacy-guard: allow private-repo
   });
+  closeFixture.unshift(() => app.close());
   await app.server.listen({ host: '127.0.0.1', port });
   await app.restoreConnections();
 }
 
 afterEach(async () => {
-  await app.close();
-  await prisma.$disconnect();
-  await pagasae.stop(); // privacy-guard: allow private-repo
-  await fleet.stop();
-  await store?.stop();
-  store = undefined;
+  for (const close of closeFixture.splice(0)) await close();
 });
 
 const asCharlotte = (): Record<string, string> => ({ cookie: `aeolus_account_session=${SIGN_IN}`, 'aeolus-fleet': fleetId });
@@ -91,9 +88,10 @@ function personAnswer<T>(schema: z.ZodType<T>, answer: unknown): T {
   return z.object({ result: z.object({ data: schema }) }).parse(answer).result.data;
 }
 
-describe('a person puts media through the gateway', () => {
+describe("core refuses a person's media", () => {
+  beforeEach(() => start());
+
   it('passes through MEDIA_NOT_AVAILABLE when core has no media store', async () => {
-    await start();
     const response = await fetch(`${address}/people/media`, {
       method: 'POST',
       headers: { ...asCharlotte(), 'content-type': 'image/png', 'idempotency-key': 'screenshot' },
@@ -103,30 +101,30 @@ describe('a person puts media through the gateway', () => {
     expect(response.status, await response.clone().text()).toBe(501);
     await expect(response.json()).resolves.toMatchObject({ code: 'MEDIA_NOT_AVAILABLE' });
   });
-});
 
-it('names the core refusal code when a person tries to attach unavailable media', async () => {
-  await start();
-  const response = await personWrites('send', {
-    to: 'tracker',
-    payload: 'See this image',
-    idempotencyKey: 'missing-image',
-    media: ['med_01m3tbfspe96yf1rnr4ank0001'],
+  it('names the core refusal code when a person tries to attach unavailable media', async () => {
+    const response = await personWrites('send', {
+      to: 'tracker',
+      payload: 'See this image',
+      idempotencyKey: 'missing-image',
+      media: ['med_01m3tbfspe96yf1rnr4ank0001'],
+    });
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({ error: { data: { code: 'BAD_REQUEST', fleetCode: 'MEDIA_NOT_FOUND' } } });
   });
-
-  expect(response.status).toBe(400);
-  await expect(response.json()).resolves.toMatchObject({ error: { data: { code: 'BAD_REQUEST', fleetCode: 'MEDIA_NOT_FOUND' } } });
 });
 
 it('a person ship puts, names, reads and fetches an image against core', { timeout: 120_000 }, async () => {
   const port = 4566;
   const bucket = 'person-media';
-  store = await new GenericContainer(LOCALSTACK_IMAGE)
+  const store = await new GenericContainer(LOCALSTACK_IMAGE)
     .withLabels(testRunLabels(inject('testRun')))
     .withEnvironment({ SERVICES: 's3' })
     .withExposedPorts(port)
     .withWaitStrategy(Wait.forLogMessage(/^Ready\.$/m))
     .start();
+  closeFixture.unshift(() => stopContainer({ name: 'LocalStack', stop: () => store.stop() }));
   const created = await store.exec(['awslocal', 's3', 'mb', `s3://${bucket}`]);
   expect(created.exitCode).toBe(0);
   await start({

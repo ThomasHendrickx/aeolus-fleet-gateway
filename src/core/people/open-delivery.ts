@@ -17,6 +17,8 @@ import { askingOf, replacedBy, staleBy, withdrawerOf, type Asking, type Stale } 
 export interface OpenedView extends InboxEntry {
   readonly contentType: string;
   readonly payload: string;
+  readonly media?: PersonDelivery['media'];
+  readonly messageId?: PersonDelivery['messageId'];
   readonly meetingId: MeetingId | null;
   /** The sentence a meeting notice says, in place of its payload; none for any other delivery. */
   readonly said: string | null;
@@ -231,5 +233,5 @@ async function openContribution(deps: DealDeps, asked: { caller: PersonCaller; c
 }
 
 function viewOf(delivery: PersonDelivery): Omit<OpenedView, 'stale'> {
-  return { ...inboxEntryOf(delivery), contentType: delivery.contentType, payload: delivery.payload, meetingId: delivery.meetingId, said: meetingNoticeSaid({ ...delivery, from: delivery.senderName }) };
+  return { ...inboxEntryOf(delivery), contentType: delivery.contentType, payload: delivery.payload, ...(delivery.media === undefined ? {} : { media: delivery.media, messageId: delivery.messageId }), meetingId: delivery.meetingId, said: meetingNoticeSaid({ ...delivery, from: delivery.senderName }) };
 }

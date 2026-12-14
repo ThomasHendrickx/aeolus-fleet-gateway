@@ -3,7 +3,7 @@
  * messaging (decisions 0054, 0057): the fleet's calls it makes as their
  * account, and the one crew every client of the person shares.
  */
-import type { DeliveryId, DeliveryState, FleetId, MeetingId, MessageId, ShipId, ShipKind } from '@aeolus-fleet/common';
+import type { MediaId, MediaMetadata, DeliveryId, DeliveryState, FleetId, MeetingId, MessageId, ShipId, ShipKind } from '@aeolus-fleet/common';
 
 import type { ActorCredential } from '../actors/credential-of.js';
 import type { FleetRefusal } from '../connection/ports.js';
@@ -93,6 +93,7 @@ export interface PersonDelivery {
   readonly senderName: string;
   readonly contentType: string;
   readonly payload: string;
+  readonly media?: readonly MediaMetadata[] | undefined;
   /** The headline of a question (its title), a step (its title), an alert or a notice, read at the edge; none for any other message. */
   readonly headline: string | null;
   /** The uuid of the question it asks (decision 0038): a question's own, a replacement's new one; none for any other message. */
@@ -138,6 +139,7 @@ export interface ExchangeMessage {
   readonly senderShipId: ShipId;
   /** Empty when the fleet cannot unseal it now (isPayloadUnreadable). */
   readonly payload: string;
+  readonly media?: readonly MediaMetadata[] | undefined;
   readonly isPayloadUnreadable: boolean;
   readonly contentType: string;
   readonly inReplyTo: MessageId | null;
@@ -250,7 +252,7 @@ export interface PersonShipDoor {
   /** The current full statement of one reachable ship, or null when it left reach. */
   lookup(crewToken: string, shipId: ShipId): Promise<Result<{ shipId: ShipId; statement: DiscoveredStatement } | null, FleetRefusal>>;
   /** Sends the person's own message, once under its key. */
-  send(crewToken: string, message: { to: PersonSelector; callId?: MessageId; contentType: string; payload: string; idempotencyKey: string }): Promise<Result<{ messageId: MessageId }, FleetRefusal>>;
+  send(crewToken: string, message: { to: PersonSelector; callId?: MessageId; media?: readonly MediaId[] | undefined; contentType: string; payload: string; idempotencyKey: string }): Promise<Result<{ messageId: MessageId }, FleetRefusal>>;
 }
 
 /**

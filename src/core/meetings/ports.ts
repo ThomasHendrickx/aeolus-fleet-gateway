@@ -3,7 +3,7 @@
  * M19): the fleet's meeting calls the gateway makes as the ship's crew. Core
  * holds the meeting and decides every call; the gateway reads and asks.
  */
-import type { MeetingId, MessageId, ShipId, ShipKind, ShipStatus, MeetingOutput } from '@aeolus-fleet/common';
+import type { MediaMetadata, MeetingId, MessageId, ShipId, ShipKind, ShipStatus, MeetingOutput } from '@aeolus-fleet/common';
 
 import type { FleetRefusal } from '../connection/ports.js';
 import type { Result } from '../shared/result.js';
@@ -41,6 +41,7 @@ export interface Contribution {
   readonly sender: MeetingShip;
   readonly contentType: string;
   readonly payload: string;
+  readonly media?: readonly MediaMetadata[];
   readonly sentAt: Date;
 }
 

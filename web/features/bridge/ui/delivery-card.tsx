@@ -64,11 +64,11 @@ export function sendLabelOf(chosen: number | null): string {
 }
 
 /** Which info lines a question says: the asker's pick while the choice is it and nothing is in the basket, or it is stale (decide-1); that nothing is sent yet once another option is chosen (basket-1); neither while the choice is what the basket holds (basket-2). */
-export function infoLinesOf({ chosen, pick, inBasket, isStale }: { chosen: number | null | undefined; pick: number; inBasket: InBasket | null; isStale: boolean }): { isPickSaid: boolean; isNothingSentSaid: boolean } {
+export function infoLinesOf({ chosen, pick, inBasket, isStale }: { chosen: number | null | undefined; pick: number | undefined; inBasket: InBasket | null; isStale: boolean }): { isPickSaid: boolean; isNothingSentSaid: boolean } {
   if (isStale) {
     return { isPickSaid: true, isNothingSentSaid: false };
   }
-  const isAtPick = inBasket === null && chosen === pick;
+  const isAtPick = inBasket === null && pick !== undefined && chosen === pick;
   return { isPickSaid: isAtPick, isNothingSentSaid: !isAtPick && putOf({ chosen, inBasket, note: '' }) !== null };
 }
 
@@ -120,7 +120,7 @@ function QuestionOptions({ question, chosen, isStale, onChoose }: { question: Qu
             </span>
             {option.detail === '' ? null : <span className="text-caption text-muted-foreground max-md:hidden">{option.detail}</span>}
           </span>
-          {option.key === question.pick.option ? <span className="rounded-sm border border-border px-1.5 text-caption">Their pick</span> : null}
+          {option.key === question.pick?.option ? <span className="rounded-sm border border-border px-1.5 text-caption">Their pick</span> : null}
         </Label>
       ))}
       <Label htmlFor={fieldId + '-1'} className={`flex items-start gap-3 rounded-md border p-3 ${chosen === null && !isStale ? 'border-ring bg-accent' : 'border-border'}`}>
@@ -403,9 +403,9 @@ export function DeliveryCard({
 }) {
   const fieldId = useId();
   const { question, step, stale } = delivery;
-  const [chosen, setChosen] = useState<number | null | undefined>(inBasket === null ? question?.pick.option : inBasket.option);
+  const [chosen, setChosen] = useState<number | null | undefined>(inBasket === null ? question?.pick?.option : inBasket.option);
   const isWorking = working !== undefined;
-  const infoLines = question === undefined ? undefined : infoLinesOf({ chosen, pick: question.pick.option, inBasket, isStale: stale !== null });
+  const infoLines = question === undefined ? undefined : infoLinesOf({ chosen, pick: question.pick?.option, inBasket, isStale: stale !== null });
   // Seeing an alert or a notice was all it asked, so it is done (CC16).
   const isDoneOnSeeing = opened.job === 'stay-aware';
   const sendShip = delivery.alertShip !== undefined && onSendMessage !== undefined ? <SendShipButton ship={delivery.alertShip} onSendMessage={onSendMessage} /> : null;
@@ -429,7 +429,7 @@ export function DeliveryCard({
             <Markdown text={question.context} />
           </div>
           <QuestionOptions question={question} chosen={chosen} isStale={stale !== null} onChoose={setChosen} />
-          {infoLines?.isPickSaid === true ? (
+          {infoLines?.isPickSaid === true && question.pick !== undefined ? (
             <InfoLine>
               {delivery.from} picks {question.pick.option}: {question.pick.why}
             </InfoLine>

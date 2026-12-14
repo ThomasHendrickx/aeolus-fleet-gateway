@@ -63,7 +63,7 @@ export function createReadItem(deps: ReadItemDeps): ReadItem {
     }
     const ship = { fleetId: caller.fleetId, shipId: crew.shipId };
     const [stale, showingIn, inBasket] = await Promise.all([staleFor(deps, { caller, crew, delivery: found.value, waiting: deliveries }), showingInOf(deps, ship), inBasketOf(deps, { ship, delivery: found.value })]);
-    return ok({ ...inboxEntryOf(found.value), contentType: found.value.contentType, payload: found.value.payload, meetingId: found.value.meetingId, said: meetingNoticeSaid({ ...found.value, from: found.value.senderName }), stale, messageId: found.value.messageId, places: showingIn(found.value), inBasket });
+    return ok({ ...inboxEntryOf(found.value), contentType: found.value.contentType, payload: found.value.payload, ...(found.value.media === undefined ? {} : { media: found.value.media }), meetingId: found.value.meetingId, said: meetingNoticeSaid({ ...found.value, from: found.value.senderName }), stale, messageId: found.value.messageId, places: showingIn(found.value), inBasket });
   };
 }
 

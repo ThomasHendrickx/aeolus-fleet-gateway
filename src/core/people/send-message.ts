@@ -1,7 +1,7 @@
-import type { MessageId } from '@aeolus-fleet/common';
+import type { MediaId, MessageId } from '@aeolus-fleet/common';
 
 import { refuse, type DomainError } from '../shared/errors.js';
-import { ok, type Result } from '../shared/result.js';
+import { err, ok, type Result } from '../shared/result.js';
 import type { CrewPersonShip } from './crew-person-ship.js';
 import { asPersonCrew, withOwnRefusal, type PersonCaller, type PersonCrewError } from './person-crew.js';
 import type { PersonCrews, PersonSelector, PersonShipDoor } from './ports.js';
@@ -20,8 +20,9 @@ export type SendMessage = (input: {
   callId?: MessageId;
   contentType: string;
   payload: string;
+  media?: readonly MediaId[] | undefined;
   idempotencyKey?: string;
-}) => Promise<Result<{ messageId: MessageId }, PersonCrewError | DomainError<'SEND_REFUSED'>>>;
+}) => Promise<Result<{ messageId: MessageId }, PersonCrewError | (DomainError<'SEND_REFUSED'> & { fleetCode?: string })>>;
 
 /**
  * Use case: a person starts a message as their person ship (aeolus-fleet
@@ -33,8 +34,8 @@ export type SendMessage = (input: {
  * stored, and sending again under the same key stores it once.
  */
 export function createSendMessage(deps: { crewPersonShip: CrewPersonShip; crews: PersonCrews; door: PersonShipDoor; keys: SendKeys }): SendMessage {
-  return async ({ caller, to, callId, contentType, payload, idempotencyKey }) => {
-    const message = { to, ...(callId === undefined ? {} : { callId }), contentType, payload, idempotencyKey: idempotencyKey ?? deps.keys.newIdempotencyKey() };
+  return async ({ caller, to, callId, contentType, payload, media, idempotencyKey }) => {
+    const message = { to, ...(callId === undefined ? {} : { callId }), contentType, payload, ...(media === undefined ? {} : { media }), idempotencyKey: idempotencyKey ?? deps.keys.newIdempotencyKey() };
     const sent = await asPersonCrew(deps, { caller, run: (crew) => withOwnRefusal(deps.door.send(crew.crewToken, message)) });
     if (!sent.isOk) {
       return sent;
@@ -43,6 +44,13 @@ export function createSendMessage(deps: { crewPersonShip: CrewPersonShip; crews:
     if (taken.isOk) {
       return ok(taken.value);
     }
-    return taken.error.code === NO_ANSWER ? refuse('FLEET_UNAVAILABLE', taken.error.message) : refuse('SEND_REFUSED', `The fleet did not take your message: ${taken.error.message}`);
+    if (taken.error.code === NO_ANSWER) {
+      return refuse('FLEET_UNAVAILABLE', taken.error.message);
+    }
+    return err({
+      kind: 'SEND_REFUSED',
+      message: `The fleet did not take your message: ${taken.error.message}`,
+      ...(media === undefined ? {} : { fleetCode: taken.error.code }),
+    });
   };
 }
