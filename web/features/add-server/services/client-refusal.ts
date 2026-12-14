@@ -10,10 +10,10 @@ export type AuthMethod = 'none' | 'client_secret_post' | 'client_secret_basic';
 
 /** The gateway's refusal of a client choice, or none chosen at all. */
 export type ClientRefusal =
-  | { kind: 'noDynamicRegistration' | 'noFormSecretRegistration' | 'noClientId' | 'noClientSecret' | 'secretForPublicClient' | 'urlNotStated' | 'documentNotStated' | 'noChoice' }
+  | { kind: 'noDynamicRegistration' | 'noFormSecretRegistration' | 'noClientId' | 'noClientSecret' | 'secretForPublicClient' | 'urlNotStated' | 'noChoice' }
   | { kind: 'methodNotStated'; stated: readonly AuthMethod[] };
 
-export type RefusedField = 'source' | 'clientId' | 'authentication' | 'secret' | 'urlMode';
+export type RefusedField = 'source' | 'clientId' | 'authentication' | 'secret';
 
 export interface ClientRefusalText {
   title: string;
@@ -59,8 +59,6 @@ export function clientRefusalTextOf(refusal: ClientRefusal, sent: { issuer: stri
       return { title: `${provider.host} cannot register a client with a form secret`, description: 'Choose Supplied client or Gateway URL.', field: 'source', fieldError: null };
     case 'urlNotStated':
       return { title: `${provider.host} does not state a public client, so a URL client id does not fit`, description: 'Choose Supplied client.', field: 'source', fieldError: null };
-    case 'documentNotStated':
-      return { title: `${provider.host} does not state client metadata documents`, description: 'Choose Plain URL, or another client.', field: 'urlMode', fieldError: null };
     case 'noChoice':
       return { title: 'Choose the OAuth client', description: 'Nothing is chosen for you: pick the one that fits this server.', field: 'source', fieldError: null };
   }

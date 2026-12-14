@@ -17,7 +17,6 @@ const credentialSchema: z.ZodType<McpServerCredential> = z.discriminatedUnion('k
 
 const signInClientSchema: z.ZodType<SignInClient> = z.object({
   source: z.enum(['automatic', 'fixed', 'url']),
-  urlMode: z.enum(['plain', 'document']).nullable(),
   isGatewayOwned: z.boolean(),
   tokenEndpointAuthMethod: z.enum(['none', 'client_secret_post', 'client_secret_basic']),
   revocationEndpointAuthMethods: z.array(z.string()),

@@ -30,7 +30,7 @@ function shownStepOf(state: AddServerState, backTo: { id: string; step: 'address
  * then its owner, then the approver signs in to it for themselves (M1,
  * decision 0067). Each button says at once that its step is on its way.
  */
-export function AddServer({ fleetId, canSwitchTools, redirectUri }: { fleetId: string; canSwitchTools: boolean; redirectUri: string }) {
+export function AddServer({ fleetId, canSwitchTools, redirectUri, urlClientsUrl }: { fleetId: string; canSwitchTools: boolean; redirectUri: string; urlClientsUrl: string }) {
   const [checked, check] = useActionState(checkServer, { step: 'address', fields: {} });
   const [approved, approve] = useActionState(approveServer, { kind: 'idle' });
   // Going back shows the step before again, with what was sent, until the next answer.
@@ -44,7 +44,7 @@ export function AddServer({ fleetId, canSwitchTools, redirectUri }: { fleetId: s
       ) : shown.step === 'address' ? (
         <AddressStep state={shown} action={check} fleetId={fleetId} />
       ) : shown.step === 'client' ? (
-        <ClientStep key={shown.id} state={shown} action={check} onBack={() => { setBackTo({ id: shown.id, step: 'address' }); }} fleetId={fleetId} redirectUri={redirectUri} />
+        <ClientStep key={shown.id} state={shown} action={check} onBack={() => { setBackTo({ id: shown.id, step: 'address' }); }} fleetId={fleetId} redirectUri={redirectUri} urlClientsUrl={urlClientsUrl} />
       ) : (
         <OwnerStep state={shown} refused={approved} action={approve} onBack={() => { setBackTo({ id: shown.requestId, step: shown.tools === null ? 'client' : 'address' }); }} fleetId={fleetId} canSwitchTools={canSwitchTools} />
       )}

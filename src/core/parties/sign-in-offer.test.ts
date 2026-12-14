@@ -84,14 +84,10 @@ describe('a client choice checked against the sign-in (Q7, decision 0074)', () =
   });
 
   it('takes a URL client where the server states a public client', () => {
-    expect(checkClientChoice(HOME_ASSISTANT_SIGN_IN, { source: 'url', mode: 'plain' })).toEqual({ isOk: true, value: undefined });
+    expect(checkClientChoice(HOME_ASSISTANT_SIGN_IN, { source: 'url' })).toEqual({ isOk: true, value: undefined });
   });
 
   it('refuses a URL client where the server states no public client', () => {
-    expect(checkClientChoice(GOOGLE_CALENDAR_SIGN_IN, { source: 'url', mode: 'plain' })).toEqual({ isOk: false, error: { kind: 'urlNotStated' } });
-  });
-
-  it('refuses a URL client as a metadata document where the server does not state client metadata documents', () => {
-    expect(checkClientChoice(HOME_ASSISTANT_SIGN_IN, { source: 'url', mode: 'document' })).toEqual({ isOk: false, error: { kind: 'documentNotStated' } });
+    expect(checkClientChoice(GOOGLE_CALENDAR_SIGN_IN, { source: 'url' })).toEqual({ isOk: false, error: { kind: 'urlNotStated' } });
   });
 });

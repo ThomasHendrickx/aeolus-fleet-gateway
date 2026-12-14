@@ -29,7 +29,7 @@ export type AddedCredentialKind = (typeof ADDED_CREDENTIAL_KINDS)[number]['kind'
 
 type SignInClientChoice =
   | { source: 'automatic' }
-  | { source: 'url'; mode: 'plain' | 'document' }
+  | { source: 'url' }
   | { source: 'fixed'; clientId: string; clientSecret: string | null; clientSecretDraftId?: string; tokenEndpointAuthMethod: 'none' | 'client_secret_post' | 'client_secret_basic' };
 
 /** Each person signing in: the client chosen, and the scopes kept from the server's list, every one asked when none were sent (oauth-fixed-clients Q3). */
@@ -64,7 +64,6 @@ interface SignInFields {
   signInClientSecret?: string;
   signInClientSecretDraft?: string;
   signInClientAuthMethod?: string;
-  signInClientUrlMode?: string;
 }
 
 /** The credential the add page's fields name: each person signing in takes the client chosen and the scopes kept, sent apart by spaces, none before the client step lists them. */
@@ -82,7 +81,7 @@ export function addedServerCredentialOf(fields: Parameters<typeof serverCredenti
 
 function signInClientOf(fields: SignInFields): SignInClientChoice | undefined {
   if (fields.signInClientSource === 'url') {
-    return { source: 'url', mode: fields.signInClientUrlMode === 'document' ? 'document' : 'plain' };
+    return { source: 'url' };
   }
   if (fields.signInClientSource !== 'fixed') {
     return undefined;

@@ -152,10 +152,10 @@ describe('supplied outside OAuth clients (decision 0074)', () => {
 });
 
 
-describe('plain gateway URL identities (decision 0074)', () => {
+describe('gateway URL identities (decision 0074)', () => {
   freshFleetTest('persists distinct opaque URL identities, reuses one after restart and changes it after retirement', async () => {
     await started({ isRegistering: false });
-    const client = { source: 'url', mode: 'plain' };
+    const client = { source: 'url' };
     const body = { requestId: 'url-client', name: 'attio', url: attio.url, credential: { kind: 'personSignIn', client }, ownerShipId: owner };
     const first = await mutate(address, { procedure: 'parties.approve', cookie, body });
     expect(first.status, await first.clone().text()).toBe(200);
@@ -181,21 +181,6 @@ describe('plain gateway URL identities (decision 0074)', () => {
     expect(new Set([originalId, ...ids]).size).toBe(3);
     expect(attio.registered).toEqual([]);
     expect(attio.deletedClients).toEqual([]);
-  });
-});
-
-
-describe('gateway client metadata document identities (decision 0074)', () => {
-  it('refuses document mode an authorization server does not advertise, keeping nothing', async () => {
-    await started({ isRegistering: false });
-    const body = { requestId: 'document-client', name: 'attio', url: attio.url, credential: { kind: 'personSignIn', client: { source: 'url', mode: 'document' } }, ownerShipId: owner };
-
-    const refused = await mutate(address, { procedure: 'parties.approve', cookie, body });
-
-    expect(refused.status).toBe(400);
-    expect(await refused.text()).toContain('The authorization server does not advertise client metadata document support. Choose another client option or check the service configuration.');
-    expect(await keptParties()).toEqual([]);
-    expect(attio.registered).toEqual([]);
   });
 });
 

@@ -55,7 +55,7 @@ import { createStartPartySignIn } from './core/party-grants/start-party-sign-in.
 import { signInServersOf } from './core/parties/sign-in-servers.js';
 import { createPartySignIns } from './adapters/oauth/party-sign-ins.js';
 import { createPartySignInSeals } from './adapters/crypto/party-sign-in-seals.js';
-import { registerClientMetadataDocumentRoutes, urlClientIdOf } from './adapters/http/client-metadata-document-routes.js';
+import { registerClientMetadataDocumentRoutes, urlClientIdOf, urlClientsUrlOf } from './adapters/http/client-metadata-document-routes.js';
 import { ownStepPartyOf, PARTY_SIGN_IN_DONE_PATH, partyPageUrlOf, registerPartySignInRoutes } from './adapters/http/party-sign-in-routes.js';
 import { createStateA2aAgent } from './core/a2a-out/state-a2a-agent.js';
 import { createFollowAgentTask } from './core/a2a-out/follow-agent-task.js';
@@ -1179,6 +1179,7 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
   const partySignInSeals = createPartySignInSeals(options.gatewaySecret);
   const partySignIn: Context['partySignIn'] = {
     redirectUri: partySignInRedirectUri,
+    urlClientsUrl: urlClientsUrlOf(issuer),
     start: createStartPartySignIn({ servers: signInServersOf(parties), seals: partySignInSeals, signIns: partySignIns, secrets: oauthSecrets, clock, redirectUri: partySignInRedirectUri }),
     readOwn: createReadOwnGrant({ servers: signInServersOf(parties), grants: partyGrants }),
     removeOwn: createRemoveOwnGrant({ servers: signInServersOf(parties), grants: partyGrants, signIns: partySignIns }),

@@ -45,10 +45,6 @@ describe('a client choice refused on the client step', () => {
     expect(clientRefusalTextOf({ kind: 'urlNotStated' }, { issuer: GOOGLE, method: null })).toEqual({ title: 'accounts.google.com does not state a public client, so a URL client id does not fit', description: 'Choose Supplied client.', field: 'source', fieldError: null });
   });
 
-  it('says a metadata document does not fit a server that does not state client metadata documents', () => {
-    expect(clientRefusalTextOf({ kind: 'documentNotStated' }, { issuer: HOME_ASSISTANT, method: null })).toEqual({ title: 'home.example.org does not state client metadata documents', description: 'Choose Plain URL, or another client.', field: 'urlMode', fieldError: null });
-  });
-
   it('says a public client takes no secret', () => {
     expect(clientRefusalTextOf({ kind: 'secretForPublicClient' }, { issuer: HOME_ASSISTANT, method: 'none' })).toEqual({ title: 'A public client takes no secret', description: 'Choose Form secret or Basic to send one.', field: 'authentication', fieldError: null });
   });
