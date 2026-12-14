@@ -18,3 +18,6 @@ export function stepsOf(kind: AddedCredentialKind): typeof CHECKED_STEPS | typeo
 
 /** The form field the client step sends, so its Next checks the client chosen. */
 export const CLIENT_STEP = 'client';
+
+/** The form field the scopes kept from the server's list travel in, apart by spaces (oauth-fixed-clients Q3). */
+export const SIGN_IN_SCOPES_FIELD = 'signInScopes';

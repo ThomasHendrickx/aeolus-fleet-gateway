@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { nextForSignIn, type SignInApi } from './next-step';
+import { credentialOf, nextForSignIn, type SignInApi } from './next-step';
 
 // Next from the client step hands the supplied secret to the gateway and
 // never back: its answer and the owner step's form hold only the draft's id
@@ -8,7 +8,7 @@ import { nextForSignIn, type SignInApi } from './next-step';
 
 const SECRET = 'GOCSPX-the-client-secret';
 const GOOGLE_URL = 'https://calendarmcp.googleapis.com/mcp/v1';
-const OFFER = { issuer: 'https://accounts.google.com', isAutomaticOffered: false, hasRegistrationEndpoint: false, suppliedMethods: ['client_secret_post' as const, 'client_secret_basic' as const], isUrlOffered: false, isUrlDocumentOffered: false, fits: 'fixed' as const };
+const OFFER = { issuer: 'https://accounts.google.com', isAutomaticOffered: false, hasRegistrationEndpoint: false, suppliedMethods: ['client_secret_post' as const, 'client_secret_basic' as const], isUrlOffered: false, isUrlDocumentOffered: false, fits: 'fixed' as const, scopes: ['https://www.googleapis.com/auth/calendar.readonly'], isOfflineAccessAsked: true };
 
 /** The gateway's API as Next calls it, answering the read given and keeping what it was asked. */
 function anApi(read: Awaited<ReturnType<SignInApi['parties']['readSignIn']['mutate']>>): SignInApi & { asked: unknown[] } {
@@ -48,5 +48,24 @@ describe('Next from the client step with a supplied client (Q1)', () => {
 
     expect(answer).toMatchObject({ step: 'client', refusal: { kind: 'noClientId' } });
     expect(JSON.stringify(answer)).not.toContain(SECRET);
+  });
+});
+
+describe('the scopes kept, as adding the server sends them (oauth-fixed-clients Q3)', () => {
+  function formOf(fields: Record<string, string>): FormData {
+    const form = new FormData();
+    for (const [name, value] of Object.entries(fields)) form.set(name, value);
+    return form;
+  }
+
+  it('sends the scopes the client step kept, none when every one was unticked', () => {
+    expect([credentialOf(formOf({ credentialKind: 'personSignIn', signInScopes: 'a b' })), credentialOf(formOf({ credentialKind: 'personSignIn', signInScopes: '' }))]).toEqual([
+      { kind: 'personSignIn', keptScopes: ['a', 'b'] },
+      { kind: 'personSignIn', keptScopes: [] },
+    ]);
+  });
+
+  it('sends no scopes where no step listed them, so every one is asked', () => {
+    expect(credentialOf(formOf({ credentialKind: 'personSignIn' }))).toEqual({ kind: 'personSignIn' });
   });
 });

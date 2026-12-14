@@ -21,6 +21,7 @@ import { EveryonesSignInsSection } from '../../../web/features/outside-party/ui/
 import { Fact } from '../../../web/features/outside-party/ui/fact';
 import { OwnSignInCard } from '../../../web/features/outside-party/ui/own-sign-in-card';
 import { RepeatableSwitch } from '../../../web/features/outside-party/ui/repeatable-switch';
+import { SignInScopesCard } from '../../../web/features/outside-party/ui/sign-in-scopes-card';
 
 /** The scopes that change a party's owner, its scopes, and retire it (0056). */
 export const OWNING_SCOPE = 'fleet:owner';
@@ -74,7 +75,8 @@ export function PartyHead({ party }: { party: ListedParty }) {
  * its scope; the API checks it again. A server where each person signs in
  * shows your own sign-in between its facts and its tools (decision 0067, M2),
  * and how a sign-in went when the browser comes back; below it, for an
- * account holding gateway:approve, everyone's sign-ins (M3).
+ * account holding gateway:approve, everyone's sign-ins (M3). Above it, the
+ * scopes each sign-in asks for, changed with fleet:manage (oauth-fixed-clients Q3).
  */
 export async function OutsideParty({ page, name, outcome }: { page: SignedInPage; name: string; outcome: SignInOutcome | null }) {
   const { api, fleetId, scopes } = page;
@@ -139,6 +141,10 @@ export async function OutsideParty({ page, name, outcome }: { page: SignedInPage
           </>
         ) : null}
       </dl>
+      {party.kind === 'mcpServer' && party.signInScopes !== null && party.signInScopes.offered.length > 0 ? (
+        // Changed with fleet:manage, as adding the server needs (oauth-fixed-clients Q3).
+        <SignInScopesCard fleetId={fleetId} party={party.name} scopes={party.signInScopes} canChange={scopes.includes(RETIRING_SCOPE)} />
+      ) : null}
       {ownSignIn === undefined ? null : <OwnSignInCard fleetId={fleetId} party={party.name} read={ownSignIn} outcome={outcome} now={new Date()} />}
       {isSignIn && isApprover ? (
         <Suspense fallback={<EveryonesSignInsSkeleton party={party.name} />}>

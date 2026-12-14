@@ -32,6 +32,7 @@ const signInClientSchema: z.ZodType<SignInClient> = z.object({
   registrationAccessToken: z.string().nullable(),
   resource: z.string(),
   scope: z.string(),
+  offeredScopes: z.array(z.string()),
 });
 
 /** An outside MCP server's credential as the vault keeps it, read back: one of the gateway's own, or the party's sign-in client (decision 0067). */
@@ -166,6 +167,11 @@ export function createPrismaPartyStore(db: Db): PartyStore & { crewed(): Promise
     remove: async (fleetId, name) => {
       // One transaction: a party added again under the name finds no notice of the earlier one.
       await db.$transaction([db.party.deleteMany({ where: { fleetId, name } }), db.partySignInNotice.deleteMany({ where: { fleetId, party: name } })]);
+    },
+    keepSignInScope: async ({ fleetId, name }, { requestId, clientId, scope }) => {
+      // One change to the client's scope alone, so a change made meanwhile to any other field of the party stays; a party replaced since it was read keeps its own.
+      const changed = await db.$executeRaw`UPDATE parties SET credential = jsonb_set(credential, '{client,scope}', to_jsonb(${scope}::text)) WHERE fleet_id = ${fleetId} AND name = ${name} AND request_id = ${requestId} AND credential->>'kind' = 'personSignIn' AND credential->'client'->>'clientId' = ${clientId}`;
+      return changed === 1;
     },
     keepDisplayName: async ({ fleetId, name }, displayName) => {
       await db.party.updateMany({ where: { fleetId, name, kind: 'mcpServer' }, data: { displayName } });

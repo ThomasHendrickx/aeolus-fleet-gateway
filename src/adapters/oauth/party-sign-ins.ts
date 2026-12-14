@@ -16,6 +16,9 @@ import type { SignInClient } from '../../core/vault/credential.js';
 /** How long the gateway waits for each answer of the authorization server. */
 const ANSWER_WAIT_MS = 10_000;
 
+/** How Google is asked for a refresh token: offline access, and consent so it answers one again on a later sign-in (oauth-fixed-clients Q4). */
+const OFFLINE_ACCESS = { access_type: 'offline', prompt: 'consent' };
+
 /** A token response (RFC 6749 5.1), by its own field names; an ID token where OpenID Connect answers one. */
 const tokensSchema = z.object({
   access_token: z.string().min(1),
@@ -104,7 +107,7 @@ async function posted(client: SignInClient, { url, form }: { url: string; form: 
 
 export function createPartySignIns(): PartySignIns {
   return {
-    authorizeUrl(client, { state, codeChallenge, redirectUri }) {
+    authorizeUrl(client, { state, codeChallenge, redirectUri, isOfflineAccessAsked }) {
       const url = new URL(client.authorizationEndpoint);
       for (const [name, value] of Object.entries({
         response_type: 'code',
@@ -115,8 +118,15 @@ export function createPartySignIns(): PartySignIns {
         code_challenge: codeChallenge,
         code_challenge_method: 'S256',
         resource: client.resource,
+        ...(isOfflineAccessAsked ? OFFLINE_ACCESS : {}),
       })) {
         url.searchParams.set(name, value);
+      }
+      // Only Google is asked for offline access, even where another endpoint's own address names Google's pair (oauth-fixed-clients Q4); any other value of its own, as prompt=login, stays.
+      if (!isOfflineAccessAsked) {
+        for (const [name, value] of Object.entries(OFFLINE_ACCESS)) {
+          url.searchParams.delete(name, value);
+        }
       }
       return url.toString();
     },

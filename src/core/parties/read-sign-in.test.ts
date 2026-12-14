@@ -24,7 +24,7 @@ describe("a person adding a server reads its sign-in first (Q7)", () => {
     const google = fakeAuthorizationServers(ok(GOOGLE_CALENDAR_SIGN_IN));
 
     await expect(reading(google.servers)({ fleetId: FLEET_ID, url: GOOGLE_URL })).resolves.toEqual(ok({
-      offer: { issuer: 'https://accounts.google.com', isAutomaticOffered: false, hasRegistrationEndpoint: false, suppliedMethods: ['client_secret_post', 'client_secret_basic'], isUrlOffered: false, isUrlDocumentOffered: false, fits: 'fixed' },
+      offer: { issuer: 'https://accounts.google.com', isAutomaticOffered: false, hasRegistrationEndpoint: false, suppliedMethods: ['client_secret_post', 'client_secret_basic'], isUrlOffered: false, isUrlDocumentOffered: false, fits: 'fixed', scopes: ['https://www.googleapis.com/auth/calendar.readonly', 'https://www.googleapis.com/auth/calendar.events'], isOfflineAccessAsked: true },
       clientRefusal: null,
       clientSecretDraftId: null,
     }));

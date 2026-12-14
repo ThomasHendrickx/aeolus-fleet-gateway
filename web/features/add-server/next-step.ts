@@ -14,7 +14,7 @@ import { addedServerCredentialOf, SIGN_IN_CREDENTIAL } from '../forms/server-cre
 import type { OwnerChoice } from '../forms/ui/owner-field';
 import { carriedFieldsOf } from './services/carried-fields';
 import type { ClientRefusal } from './services/client-refusal';
-import { CLIENT_STEP } from './steps';
+import { CLIENT_STEP, SIGN_IN_SCOPES_FIELD } from './steps';
 
 /** The tools a server answered the check with. */
 export interface CheckedTool {
@@ -66,6 +66,8 @@ export function credentialOf(form: FormData) {
     signInClientSecretDraft: fieldOf(form, 'signInClientSecretDraft'),
     signInClientAuthMethod: fieldOf(form, 'signInClientAuthMethod'),
     signInClientUrlMode: fieldOf(form, 'signInClientUrlMode'),
+    // Sent only once the client step listed the scopes: before, every scope is asked.
+    ...(form.has(SIGN_IN_SCOPES_FIELD) ? { signInScopes: fieldOf(form, SIGN_IN_SCOPES_FIELD) } : {}),
   });
 }
 

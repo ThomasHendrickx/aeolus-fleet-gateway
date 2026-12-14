@@ -9,7 +9,9 @@
 import { err, ok, type Result } from '../shared/result.js';
 import type { TokenEndpointAuthMethod } from '../vault/credential.js';
 import type { SignInClientChoice } from './add-sign-in-server.js';
+import { isOfflineAccessAskedOf } from '../party-grants/offline-access.js';
 import type { DiscoveredSignIn } from './ports.js';
+import { signInScopesOf } from './sign-in-scopes.js';
 
 /** The method the gateway registers an automatic client with (RFC 9700 2.2.2: a confidential client). */
 const REGISTERED_METHOD = 'client_secret_post';
@@ -35,6 +37,10 @@ export interface SignInOffer {
   readonly isUrlDocumentOffered: boolean;
   /** The choice that fits the server, suggested and never chosen for the person. */
   readonly fits: ClientSource;
+  /** The server's list the person adding it keeps scopes from (decision 0067, oauth-fixed-clients Q3). */
+  readonly scopes: readonly string[];
+  /** Whether each sign-in asks for offline access by access type, as Google's (Q4). */
+  readonly isOfflineAccessAsked: boolean;
 }
 
 /** Why a client choice does not fit the sign-in. */
@@ -61,7 +67,7 @@ export function signInOfferOf(signIn: DiscoveredSignIn): SignInOffer {
   const isUrlDocumentOffered = isUrlOffered && signIn.isClientIdMetadataDocumentSupported;
   const isPublicOnly = suppliedMethods.every((method) => method === PUBLIC_METHOD);
   const fits: ClientSource = isAutomaticOffered ? 'automatic' : isUrlOffered && (isUrlDocumentOffered || isPublicOnly) ? 'url' : 'fixed';
-  return { issuer: signIn.issuer, isAutomaticOffered, hasRegistrationEndpoint, suppliedMethods, isUrlOffered, isUrlDocumentOffered, fits };
+  return { issuer: signIn.issuer, isAutomaticOffered, hasRegistrationEndpoint, suppliedMethods, isUrlOffered, isUrlDocumentOffered, fits, scopes: signInScopesOf(signIn).offered, isOfflineAccessAsked: isOfflineAccessAskedOf(signIn.issuer) };
 }
 
 /** Whether the person's client choice fits the sign-in, and why not. */

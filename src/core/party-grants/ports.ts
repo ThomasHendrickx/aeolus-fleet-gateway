@@ -116,8 +116,8 @@ export type TokenRequestFailure = { readonly kind: 'refused'; readonly error: st
 
 /** Outbound port: a party's authorization server, reached with the party's client. */
 export interface PartySignIns {
-  /** The authorize address a person's browser goes to: the code flow with PKCE S256, the client's scope and resource (RFC 8707). */
-  authorizeUrl(client: SignInClient, asked: { state: string; codeChallenge: string; redirectUri: string }): string;
+  /** The authorize address a person's browser goes to: the code flow with PKCE S256, the client's scope and resource (RFC 8707), and offline access with consent where it is asked (oauth-fixed-clients Q4). */
+  authorizeUrl(client: SignInClient, asked: { state: string; codeChallenge: string; redirectUri: string; isOfflineAccessAsked: boolean }): string;
   redeemCode(client: SignInClient, asked: { code: string; verifier: string; redirectUri: string }): Promise<Result<RedeemedTokens, TokenRequestFailure>>;
   refresh(client: SignInClient, refreshToken: string): Promise<Result<RefreshedTokens, TokenRequestFailure>>;
   /** Revokes a token at the client's revocation endpoint (RFC 7009). */

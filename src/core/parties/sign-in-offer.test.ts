@@ -18,6 +18,8 @@ describe('what a sign-in offers (Q7)', () => {
       isUrlOffered: true,
       isUrlDocumentOffered: false,
       fits: 'automatic',
+      scopes: ['mcp', 'offline_access', 'openid'],
+      isOfflineAccessAsked: false,
     });
   });
 
@@ -30,6 +32,8 @@ describe('what a sign-in offers (Q7)', () => {
       isUrlOffered: false,
       isUrlDocumentOffered: false,
       fits: 'fixed',
+      scopes: ['https://www.googleapis.com/auth/calendar.readonly', 'https://www.googleapis.com/auth/calendar.events'],
+      isOfflineAccessAsked: true,
     });
   });
 

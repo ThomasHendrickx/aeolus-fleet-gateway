@@ -314,6 +314,7 @@ describe('the parties pages, as the account signed in', () => {
           registrationAccessToken: null,
           resource: 'https://mcp.attio.com/mcp',
           scope: 'openid offline_access',
+          offeredScopes: ['openid', 'offline_access'],
         },
       },
       concurrencyLimit: 4,

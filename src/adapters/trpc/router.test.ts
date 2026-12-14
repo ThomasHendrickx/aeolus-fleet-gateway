@@ -341,10 +341,11 @@ function aContext(cookie: string | undefined, crewToken?: string): {
     connect: unused,
     approveParty: (input) => {
       approvals.push(input);
-      return Promise.resolve(ok({ name: input.name, kind: 'mcpServer' as const, url: input.url, credentialKind: input.credential.kind, ownerShipId: input.ownerShipId, concurrencyLimit: input.concurrencyLimit, state: 'crewed' as const, proxyShipId: null }));
+      return Promise.resolve(ok({ name: input.name, kind: 'mcpServer' as const, url: input.url, credentialKind: input.credential.kind, ownerShipId: input.ownerShipId, concurrencyLimit: input.concurrencyLimit, signInScopes: null, state: 'crewed' as const, proxyShipId: null }));
     },
     addSignInServer: unused,
     readSignIn: unused,
+    changeSignInScopes: unused,
     partySignIn: { redirectUri: 'https://gateway.example/outside-parties/sign-in/done', start: unused, readOwn: unused, removeOwn: unused, list: unused, remove: unused },
     crewParty: ({ name }) =>
       Promise.resolve(
@@ -1924,12 +1925,27 @@ describe('supplied outside OAuth clients through the API', () => {
     const additions: unknown[] = [];
     context.addSignInServer = (input) => {
       additions.push(input);
-      return Promise.resolve(ok({ name: input.name, kind: 'mcpServer', url: input.url, credentialKind: 'personSignIn', state: 'crewed', proxyShipId: null, ownerShipId: OWNER, concurrencyLimit: 4 }));
+      return Promise.resolve(ok({ name: input.name, kind: 'mcpServer', url: input.url, credentialKind: 'personSignIn', state: 'crewed', proxyShipId: null, ownerShipId: OWNER, concurrencyLimit: 4, signInScopes: null }));
     };
     const client = { source: 'fixed' as const, clientId: 'dedicated', clientSecret: 'secret', tokenEndpointAuthMethod: 'client_secret_basic' as const };
     const result = await gatewayRouter.createCaller(context).parties.approve({ ...approval, credential: { kind: 'personSignIn', client } });
     expect(additions).toMatchObject([{ client, operatorFleetId: FLEET }]);
     expect(JSON.stringify(result)).not.toContain('secret');
+  });
+
+  it('passes the scopes the person adding kept on to adding the server, and answers the scopes kept (oauth-fixed-clients Q3)', async () => {
+    const { context } = aContext(ARGO_COOKIE);
+    const additions: unknown[] = [];
+    const signInScopes = { offered: ['calendar.readonly', 'calendar.events'], kept: ['calendar.events'], issuer: 'https://accounts.google.com', isOfflineAccessAsked: true };
+    context.addSignInServer = (input) => {
+      additions.push(input);
+      return Promise.resolve(ok({ name: input.name, kind: 'mcpServer', url: input.url, credentialKind: 'personSignIn', state: 'crewed', proxyShipId: null, ownerShipId: OWNER, concurrencyLimit: 4, signInScopes }));
+    };
+
+    const result = await gatewayRouter.createCaller(context).parties.approve({ ...approval, credential: { kind: 'personSignIn', keptScopes: ['calendar.events'] } });
+
+    expect(additions).toMatchObject([{ keptScopes: ['calendar.events'] }]);
+    expect(result).toMatchObject({ signInScopes });
   });
 
   it.each([
@@ -1956,7 +1972,7 @@ describe('plain gateway URL clients through the API', () => {
     const additions: unknown[] = [];
     context.addSignInServer = (input) => {
       additions.push(input);
-      return Promise.resolve(ok({ name: input.name, kind: 'mcpServer', url: input.url, credentialKind: 'personSignIn', state: 'crewed', proxyShipId: null, ownerShipId: OWNER, concurrencyLimit: 4 }));
+      return Promise.resolve(ok({ name: input.name, kind: 'mcpServer', url: input.url, credentialKind: 'personSignIn', state: 'crewed', proxyShipId: null, ownerShipId: OWNER, concurrencyLimit: 4, signInScopes: null }));
     };
     await gatewayRouter.createCaller(context).parties.approve({ ...approval, credential: { kind: 'personSignIn', client: { source: 'url', mode: 'plain' } } });
     expect(additions).toMatchObject([{ client: { source: 'url', mode: 'plain' }, operatorFleetId: FLEET }]);
@@ -1967,7 +1983,7 @@ describe('plain gateway URL clients through the API', () => {
     const additions: unknown[] = [];
     context.addSignInServer = (input) => {
       additions.push(input);
-      return Promise.resolve(ok({ name: input.name, kind: 'mcpServer', url: input.url, credentialKind: 'personSignIn', state: 'crewed', proxyShipId: null, ownerShipId: OWNER, concurrencyLimit: 4 }));
+      return Promise.resolve(ok({ name: input.name, kind: 'mcpServer', url: input.url, credentialKind: 'personSignIn', state: 'crewed', proxyShipId: null, ownerShipId: OWNER, concurrencyLimit: 4, signInScopes: null }));
     };
     await gatewayRouter.createCaller(context).parties.approve({ ...approval, credential: { kind: 'personSignIn', client: { source: 'url', mode: 'document' } } });
     expect(additions).toMatchObject([{ client: { source: 'url', mode: 'document' }, operatorFleetId: FLEET }]);
@@ -2349,7 +2365,7 @@ describe('a person looks up one reachable ship for a conversation header (#390)'
 
 describe("a person adding a server reads its sign-in through the gateway's API (oauth-fixed-clients Q7)", () => {
   const GOOGLE_URL = 'https://calendarmcp.googleapis.com/mcp/v1';
-  const OFFER = { issuer: 'https://accounts.google.com', isAutomaticOffered: false, hasRegistrationEndpoint: false, suppliedMethods: ['client_secret_post' as const, 'client_secret_basic' as const], isUrlOffered: false, isUrlDocumentOffered: false, fits: 'fixed' as const };
+  const OFFER = { issuer: 'https://accounts.google.com', isAutomaticOffered: false, hasRegistrationEndpoint: false, suppliedMethods: ['client_secret_post' as const, 'client_secret_basic' as const], isUrlOffered: false, isUrlDocumentOffered: false, fits: 'fixed' as const, scopes: ['https://www.googleapis.com/auth/calendar.readonly'], isOfflineAccessAsked: true };
 
   it('answers what the sign-in offers and why a chosen client does not fit, passing the choice on', async () => {
     const { context } = aContext(ARGO_COOKIE);
@@ -2376,7 +2392,7 @@ describe("a person adding a server reads its sign-in through the gateway's API (
     const additions: unknown[] = [];
     context.addSignInServer = (input) => {
       additions.push(input);
-      return Promise.resolve(ok({ name: input.name, kind: 'mcpServer', url: input.url, credentialKind: 'personSignIn', state: 'crewed', proxyShipId: null, ownerShipId: OWNER, concurrencyLimit: 4 }));
+      return Promise.resolve(ok({ name: input.name, kind: 'mcpServer', url: input.url, credentialKind: 'personSignIn', state: 'crewed', proxyShipId: null, ownerShipId: OWNER, concurrencyLimit: 4, signInScopes: null }));
     };
     const client = { source: 'fixed' as const, clientId: 'client', clientSecret: null, clientSecretDraftId: 'a-draft', tokenEndpointAuthMethod: 'client_secret_post' as const };
 
@@ -2399,5 +2415,37 @@ describe("a person adding a server reads its sign-in through the gateway's API (
 
   it('refuses an actor without fleet:manage', async () => {
     await expect(gatewayRouter.createCaller(aContext(VIEWER_COOKIE).context).parties.readSignIn({ url: GOOGLE_URL })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+});
+
+describe("changing the scopes kept on a server's page (oauth-fixed-clients Q3)", () => {
+  const SCOPES = { offered: ['calendar.readonly', 'calendar.events'], kept: ['calendar.events'], issuer: 'https://accounts.google.com', isOfflineAccessAsked: true };
+
+  it('passes the scopes kept on in its fleet, and answers the scopes as kept', async () => {
+    const { context } = aContext(ARGO_COOKIE);
+    const changes: unknown[] = [];
+    context.changeSignInScopes = (input) => {
+      changes.push(input);
+      return Promise.resolve(ok(SCOPES));
+    };
+
+    await expect(gatewayRouter.createCaller(context).parties.changeSignInScopes({ name: 'google-calendar', keptScopes: ['calendar.events'] })).resolves.toEqual(SCOPES);
+    expect(changes).toEqual([{ fleetId: FLEET, name: 'google-calendar', keptScopes: ['calendar.events'] }]);
+  });
+
+  it.each([
+    ['NO_SUCH_PARTY', 'NOT_FOUND'],
+    ['NO_SIGN_IN', 'BAD_REQUEST'],
+    ['SCOPE_NOT_OFFERED', 'BAD_REQUEST'],
+    ['CONFLICT', 'CONFLICT'],
+  ] as const)('answers %s as %s', async (kind, code) => {
+    const { context } = aContext(ARGO_COOKIE);
+    context.changeSignInScopes = () => Promise.resolve(err({ kind, message: 'Refused' }));
+
+    await expect(gatewayRouter.createCaller(context).parties.changeSignInScopes({ name: 'google-calendar', keptScopes: [] })).rejects.toMatchObject({ code, message: 'Refused' });
+  });
+
+  it('refuses an actor without fleet:manage', async () => {
+    await expect(gatewayRouter.createCaller(aContext(VIEWER_COOKIE).context).parties.changeSignInScopes({ name: 'google-calendar', keptScopes: [] })).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 });

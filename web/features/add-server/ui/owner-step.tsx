@@ -9,8 +9,8 @@ import { BUTTONS, COMPACT_CARD, INPUT, LABEL } from '../../forms/ui/look';
 import { OwnerField } from '../../forms/ui/owner-field';
 import { SubmitButton } from '../../forms/ui/submit-button';
 import type { ApproveState } from '../actions';
-import type { AddServerState } from '../next-step';
-import { CHECKED_STEPS, SIGN_IN_STEPS } from '../steps';
+import type { AddServerState, SignInOffer } from '../next-step';
+import { CHECKED_STEPS, SIGN_IN_SCOPES_FIELD, SIGN_IN_STEPS } from '../steps';
 import { addButtonLabel, suggestedName } from '../suggested-name';
 import { Refused } from './refused';
 import { Steps } from './steps';
@@ -19,7 +19,7 @@ import { ToolsSection } from './tools-section';
 const CONCURRENCY_LIMIT_DEFAULT = '4';
 
 /** The credential fields, carried on from the address step to the owner step. */
-const CARRIED_FIELDS = ['url', 'credentialKind', 'token', 'clientId', 'clientSecret', 'issuer', 'scope', 'signInClientSource', 'signInClientId', 'signInClientSecretDraft', 'signInClientAuthMethod', 'signInClientUrlMode'] as const;
+const CARRIED_FIELDS = ['url', 'credentialKind', 'token', 'clientId', 'clientSecret', 'issuer', 'scope', 'signInClientSource', 'signInClientId', 'signInClientSecretDraft', 'signInClientAuthMethod', 'signInClientUrlMode', SIGN_IN_SCOPES_FIELD] as const;
 
 /** The OAuth client chosen on the client step, as the owner step sums it up. */
 function clientSummaryOf(fields: Readonly<Record<string, string>>): ReactNode {
@@ -37,6 +37,19 @@ function clientSummaryOf(fields: Readonly<Record<string, string>>): ReactNode {
   }
 }
 
+/** What each person's sign-in asks for, summed up: the scopes kept of the server's list, and offline access where Google is asked for it (Q3, Q4); only offline access, or nothing, when the server names no scopes. */
+function asksForOf(fields: Readonly<Record<string, string>>, offer: SignInOffer | undefined): string | null {
+  if (offer === undefined) {
+    return null;
+  }
+  if (offer.scopes.length === 0) {
+    return offer.isOfflineAccessAsked ? 'offline access' : null;
+  }
+  const sent = fields[SIGN_IN_SCOPES_FIELD];
+  const kept = sent === undefined ? offer.scopes.length : sent.split(' ').filter((scope) => scope !== '').length;
+  return `${String(kept)} of ${String(offer.scopes.length)} scopes${offer.isOfflineAccessAsked ? ', offline access' : ''}`;
+}
+
 /**
  * The step that names the server's proxy ship and its owner, below the tools
  * the check answered. A server where each person signs in has no tools to
@@ -51,6 +64,7 @@ export function OwnerStep({ state, refused, action, onBack, fleetId, canSwitchTo
   const url = fields.url ?? '';
   const [name, setName] = useState(fields.name ?? suggestedName(url));
   const tools = state.tools;
+  const asksFor = asksForOf(fields, state.offer);
   return (
     <>
       {tools === null ? <Steps names={SIGN_IN_STEPS} at={2} /> : <Steps names={CHECKED_STEPS} at={2} />}
@@ -69,6 +83,12 @@ export function OwnerStep({ state, refused, action, onBack, fleetId, canSwitchTo
             <dd className="font-mono break-all">{url}</dd>
             <dt className="text-muted-foreground">OAuth client</dt>
             <dd>{clientSummaryOf(fields)}</dd>
+            {asksFor === null ? null : (
+              <>
+                <dt className="text-muted-foreground">Asks for</dt>
+                <dd>{asksFor}</dd>
+              </>
+            )}
           </dl>
         ) : (
           <p className="font-mono text-muted-foreground">{url}</p>

@@ -297,6 +297,7 @@ import { createIsServed } from './core/installation/served.js';
 import { createSetFleetEnabled } from './core/installation/set-fleet-enabled.js';
 import { createAuthenticateOperator } from './core/operator/authenticate-operator.js';
 import { createAddSignInServer } from './core/parties/add-sign-in-server.js';
+import { createChangeSignInScopes } from './core/parties/change-sign-in-scopes.js';
 import { createReadSignIn } from './core/parties/read-sign-in.js';
 import { createApproveClientParty, createApproveParty, type ApproveClientParty, type ApproveParty } from './core/parties/approve-party.js';
 import { createAddClientParty } from './core/parties/add-client-party.js';
@@ -1212,6 +1213,7 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
     partySignIn,
     addSignInServer: createAddSignInServer({ approveParty, parties, servers: authorizationServers, signIns: partySignIns, servesOutsideParties, drafts: clientSecretDrafts, clock, redirectUri: partySignInRedirectUri, newUrlClientId: urlClientIdOf(issuer) }),
     readSignIn: createReadSignIn({ servers: authorizationServers, servesOutsideParties, drafts: clientSecretDrafts, clock }),
+    changeSignInScopes: createChangeSignInScopes({ parties }),
     addClientParty: createAddClientParty({ parties, approveClientParty, clients: oauthClients, secrets: oauthSecrets }),
     addA2aClient,
     addA2aAgent,

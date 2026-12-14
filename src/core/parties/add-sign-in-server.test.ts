@@ -209,6 +209,38 @@ describe("the outside scopes a person's sign-in asks for (Q8)", () => {
   });
 });
 
+describe('the scopes the person adding the server keeps (decision 0067, oauth-fixed-clients Q3)', () => {
+  const GOOGLE_CLIENT = { source: 'fixed', clientId: '1234567890-abc.apps.googleusercontent.com', clientSecret: 'a-secret', tokenEndpointAuthMethod: 'client_secret_post' } as const;
+
+  it("asks only the scopes kept, and keeps the server's list on the party to change them from", async () => {
+    const google = fakeAuthorizationServers(ok(GOOGLE_CALENDAR_SIGN_IN));
+
+    await adding(google.servers)(anAddition({ name: 'google-calendar', client: GOOGLE_CLIENT, keptScopes: ['https://www.googleapis.com/auth/calendar.events'] }));
+
+    await expect(parties.find(FLEET_ID, 'google-calendar')).resolves.toMatchObject({
+      credential: { client: { scope: 'https://www.googleapis.com/auth/calendar.events openid email', offeredScopes: ['https://www.googleapis.com/auth/calendar.readonly', 'https://www.googleapis.com/auth/calendar.events'] } },
+    });
+  });
+
+  it("registers an automatic client for the server's whole list, so a scope kept later can be asked, and asks only the scopes kept", async () => {
+    const attio = fakeAuthorizationServers(ok(ATTIO_SIGN_IN));
+
+    await adding(attio.servers)(anAddition({ keptScopes: ['mcp', 'offline_access'] }));
+
+    expect(attio.registered[0]?.scope).toBe('mcp offline_access openid');
+    await expect(parties.find(FLEET_ID, 'attio')).resolves.toMatchObject({ credential: { client: { scope: 'mcp offline_access' } } });
+  });
+
+  it("refuses a scope outside the server's list, keeping nothing", async () => {
+    const google = fakeAuthorizationServers(ok(GOOGLE_CALENDAR_SIGN_IN));
+
+    const added = await adding(google.servers)(anAddition({ name: 'google-calendar', client: GOOGLE_CLIENT, keptScopes: ['https://www.googleapis.com/auth/drive'] }));
+
+    expect(added).toMatchObject({ isOk: false, error: { kind: 'SIGN_IN_CHECK_FAILED', message: 'The server does not list the scope https://www.googleapis.com/auth/drive: only scopes from its list are asked for' } });
+    await expect(parties.find(FLEET_ID, 'google-calendar')).resolves.toBeUndefined();
+  });
+});
+
  it('refuses the registration method when discovery does not support it, keeping nothing', async () => {
    const attio = fakeAuthorizationServers(ok({ ...ATTIO_SIGN_IN, tokenEndpointAuthMethods: ['client_secret_basic'] }));
    await expect(adding(attio.servers)(anAddition())).resolves.toMatchObject({ isOk: false, error: { kind: 'SIGN_IN_CHECK_FAILED' } });

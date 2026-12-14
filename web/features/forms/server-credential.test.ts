@@ -61,3 +61,17 @@ it.each([
 ] as const)('carries the gateway URL mode %s as %s', (signInClientUrlMode, mode) => {
   expect(addedServerCredentialOf({ ...TYPED, credentialKind: 'personSignIn', signInClientSource: 'url', ...(signInClientUrlMode === undefined ? {} : { signInClientUrlMode }) })).toEqual({ kind: 'personSignIn', client: { source: 'url', mode } });
 });
+
+describe('the scopes the person adding a server kept (oauth-fixed-clients Q3)', () => {
+  it('sends the scopes kept beside the client', () => {
+    expect(addedServerCredentialOf({ ...TYPED, credentialKind: 'personSignIn', signInClientSource: 'url', signInScopes: 'calendar.readonly calendar.events' })).toEqual({ kind: 'personSignIn', client: { source: 'url', mode: 'plain' }, keptScopes: ['calendar.readonly', 'calendar.events'] });
+  });
+
+  it('sends none kept when every scope was unticked', () => {
+    expect(addedServerCredentialOf({ ...TYPED, credentialKind: 'personSignIn', signInScopes: '' })).toEqual({ kind: 'personSignIn', keptScopes: [] });
+  });
+
+  it('sends no scopes before the client step listed them, so every one is asked', () => {
+    expect(addedServerCredentialOf({ ...TYPED, credentialKind: 'personSignIn' })).toEqual({ kind: 'personSignIn' });
+  });
+});

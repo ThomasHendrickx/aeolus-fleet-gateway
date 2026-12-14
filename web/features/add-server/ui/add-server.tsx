@@ -4,6 +4,7 @@ import { useActionState, useState } from 'react';
 
 import { approveServer, checkServer } from '../actions';
 import type { AddServerState } from '../next-step';
+import { signInAsksOf } from '../services/sign-in-asks';
 import { AddressStep } from './address-step';
 import { ClientStep } from './client-step';
 import { OwnerStep } from './owner-step';
@@ -39,7 +40,7 @@ export function AddServer({ fleetId, canSwitchTools, redirectUri }: { fleetId: s
     <div className="grid max-w-160 gap-3">
       <h1 className="text-heading-touch font-semibold max-sm:sr-only">Add MCP server</h1>
       {approved.kind === 'added' ? (
-        <SignInStep fleetId={fleetId} name={approved.name} />
+        <SignInStep fleetId={fleetId} name={approved.name} asks={signInAsksOf(approved.signInScopes)} />
       ) : shown.step === 'address' ? (
         <AddressStep state={shown} action={check} fleetId={fleetId} />
       ) : shown.step === 'client' ? (

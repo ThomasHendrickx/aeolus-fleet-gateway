@@ -7,7 +7,7 @@ import { InlineError, Input, Label } from '@aeolus-fleet/ui';
 import { INPUT, LABEL, SELECT } from '../../forms/ui/look';
 import type { SignInOffer } from '../next-step';
 import { AUTH_METHOD_LABELS, type AuthMethod, type ClientRefusalText } from '../services/client-refusal';
-import type { SignInProvider } from '../services/sign-in-provider';
+import type { SignInProvider } from '../../forms/sign-in-provider';
 import { CopyField } from './copy-field';
 
 const AUTH_METHODS: readonly string[] = Object.keys(AUTH_METHOD_LABELS);

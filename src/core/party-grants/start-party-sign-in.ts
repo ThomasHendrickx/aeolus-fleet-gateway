@@ -2,6 +2,7 @@ import type { Actor } from '../actors/authenticate-actor.js';
 import type { OAuthSecrets } from '../oauth/ports.js';
 import type { Clock } from '../shared/clock.js';
 import { ok, type Result } from '../shared/result.js';
+import { isOfflineAccessAskedOf } from './offline-access.js';
 import type { PartySignIns, PartySignInSeals, SignInServers } from './ports.js';
 import { signInPartyOf, type SignInPartyRefusal } from './sign-in-party.js';
 
@@ -17,7 +18,8 @@ export type StartPartySignIn = (input: { actor: Actor; name: string }) => Promis
  * themselves (decision 0067, Q16): every account of the fleet with a person
  * ship may. The gateway seals whose sign-in it is and its PKCE verifier into
  * the state, for ten minutes, and sends the person to the party's
- * authorization server under the party's client.
+ * authorization server under the party's client, asking Google for a
+ * lasting sign-in (oauth-fixed-clients Q4).
  */
 export function createStartPartySignIn(deps: {
   servers: SignInServers;
@@ -43,6 +45,6 @@ export function createStartPartySignIn(deps: {
       verifier,
       expiresAt: new Date(deps.clock.now().getTime() + PARTY_SIGN_IN_MS),
     });
-    return ok({ url: deps.signIns.authorizeUrl(client, { state, codeChallenge: deps.secrets.challengeOf(verifier), redirectUri: deps.redirectUri }) });
+    return ok({ url: deps.signIns.authorizeUrl(client, { state, codeChallenge: deps.secrets.challengeOf(verifier), redirectUri: deps.redirectUri, isOfflineAccessAsked: isOfflineAccessAskedOf(client.issuer) }) });
   };
 }

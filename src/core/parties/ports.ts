@@ -28,6 +28,13 @@ export interface PartyStore {
    */
   switchTools(party: { fleetId: FleetId; name: string }, change: { listed: readonly string[]; switched: ToolSwitches }): Promise<void>;
   remove(fleetId: FleetId, name: string): Promise<void>;
+  /**
+   * Keeps the scope a sign-in server's client asks each person for, as one
+   * change to that field alone (oauth-fixed-clients Q3), only while the party
+   * is still the one approved by that request with that client: whether it
+   * was kept.
+   */
+  keepSignInScope(party: { fleetId: FleetId; name: string }, change: { requestId: string; clientId: string; scope: string }): Promise<boolean>;
   /** Keeps a server's display name as it gave it on connecting, none if it gave none; a save leaves it as it is. */
   keepDisplayName(party: { fleetId: FleetId; name: string }, displayName: string | null): Promise<void>;
 }

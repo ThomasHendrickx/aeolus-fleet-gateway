@@ -27,11 +27,13 @@ export const ADDED_CREDENTIAL_KINDS = [...CREDENTIAL_KINDS, SIGN_IN_CREDENTIAL] 
 
 export type AddedCredentialKind = (typeof ADDED_CREDENTIAL_KINDS)[number]['kind'];
 
-export type AddedServerCredential = ServerCredential | { kind: typeof SIGN_IN_CREDENTIAL.kind; client?:
+type SignInClientChoice =
   | { source: 'automatic' }
   | { source: 'url'; mode: 'plain' | 'document' }
-  | { source: 'fixed'; clientId: string; clientSecret: string | null; clientSecretDraftId?: string; tokenEndpointAuthMethod: 'none' | 'client_secret_post' | 'client_secret_basic' }
-};
+  | { source: 'fixed'; clientId: string; clientSecret: string | null; clientSecretDraftId?: string; tokenEndpointAuthMethod: 'none' | 'client_secret_post' | 'client_secret_basic' };
+
+/** Each person signing in: the client chosen, and the scopes kept from the server's list, every one asked when none were sent (oauth-fixed-clients Q3). */
+export type AddedServerCredential = ServerCredential | { kind: typeof SIGN_IN_CREDENTIAL.kind; client?: SignInClientChoice; keptScopes?: string[] };
 
 /** The kind a form sent, a bearer when it sent none it knows. */
 export function credentialKindOf(sent: string): CredentialKind {
@@ -56,22 +58,40 @@ export function addedCredentialKindOf(sent: string): AddedCredentialKind {
   return ADDED_CREDENTIAL_KINDS.find(({ kind }) => kind === sent)?.kind ?? 'bearer';
 }
 
-/** The credential the add page's fields name: each person signing in takes no field. */
-export function addedServerCredentialOf(fields: Parameters<typeof serverCredentialOf>[0] & { signInClientSource?: string; signInClientId?: string; signInClientSecret?: string; signInClientSecretDraft?: string; signInClientAuthMethod?: string; signInClientUrlMode?: string }): AddedServerCredential {
+interface SignInFields {
+  signInClientSource?: string;
+  signInClientId?: string;
+  signInClientSecret?: string;
+  signInClientSecretDraft?: string;
+  signInClientAuthMethod?: string;
+  signInClientUrlMode?: string;
+}
+
+/** The credential the add page's fields name: each person signing in takes the client chosen and the scopes kept, sent apart by spaces, none before the client step lists them. */
+export function addedServerCredentialOf(fields: Parameters<typeof serverCredentialOf>[0] & SignInFields & { signInScopes?: string }): AddedServerCredential {
   if (addedCredentialKindOf(fields.credentialKind) !== SIGN_IN_CREDENTIAL.kind) {
     return serverCredentialOf(fields);
   }
+  const client = signInClientOf(fields);
+  return {
+    kind: SIGN_IN_CREDENTIAL.kind,
+    ...(client === undefined ? {} : { client }),
+    ...(fields.signInScopes === undefined ? {} : { keptScopes: fields.signInScopes.split(' ').filter((scope) => scope !== '') }),
+  };
+}
+
+function signInClientOf(fields: SignInFields): SignInClientChoice | undefined {
   if (fields.signInClientSource === 'url') {
-    return { kind: SIGN_IN_CREDENTIAL.kind, client: { source: 'url', mode: fields.signInClientUrlMode === 'document' ? 'document' : 'plain' } };
+    return { source: 'url', mode: fields.signInClientUrlMode === 'document' ? 'document' : 'plain' };
   }
   if (fields.signInClientSource !== 'fixed') {
-    return { kind: SIGN_IN_CREDENTIAL.kind };
+    return undefined;
   }
   const tokenEndpointAuthMethod = fields.signInClientAuthMethod === 'client_secret_basic' ? 'client_secret_basic' : fields.signInClientAuthMethod === 'client_secret_post' ? 'client_secret_post' : 'none';
   // The draft the gateway kept the secret in goes in the secret's place: the browser never holds the secret again (oauth-fixed-clients Q1).
   if (tokenEndpointAuthMethod !== 'none' && fields.signInClientSecretDraft !== undefined && fields.signInClientSecretDraft !== '') {
-    return { kind: SIGN_IN_CREDENTIAL.kind, client: { source: 'fixed', clientId: fields.signInClientId ?? '', clientSecret: null, clientSecretDraftId: fields.signInClientSecretDraft, tokenEndpointAuthMethod } };
+    return { source: 'fixed', clientId: fields.signInClientId ?? '', clientSecret: null, clientSecretDraftId: fields.signInClientSecretDraft, tokenEndpointAuthMethod };
   }
-  return { kind: SIGN_IN_CREDENTIAL.kind, client: { source: 'fixed', clientId: fields.signInClientId ?? '', clientSecret: tokenEndpointAuthMethod === 'none' ? null : fields.signInClientSecret ?? '', tokenEndpointAuthMethod } };
+  return { source: 'fixed', clientId: fields.signInClientId ?? '', clientSecret: tokenEndpointAuthMethod === 'none' ? null : fields.signInClientSecret ?? '', tokenEndpointAuthMethod };
 }
 

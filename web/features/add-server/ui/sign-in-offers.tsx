@@ -2,7 +2,7 @@ import { Check, X } from 'lucide-react';
 
 import type { SignInOffer } from '../next-step';
 import { AUTH_METHOD_LABELS } from '../services/client-refusal';
-import type { SignInProvider } from '../services/sign-in-provider';
+import type { SignInProvider } from '../../forms/sign-in-provider';
 
 /** One client the server offers, or does not, with its tag in words, never by colour alone. */
 function OfferLine({ isOffered, tag, children }: { isOffered: boolean; tag: string; children: string }) {
