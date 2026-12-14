@@ -27,6 +27,12 @@ afterAll(async () => {
 });
 
 describe("supplied client secret drafts in the gateway's database", () => {
+  it('stores the client secret sealed', async () => {
+    const id = await createPrismaClientSecretDrafts(prisma).keep(DRAFT, AT);
+    const stored = await prisma.clientSecretDraft.findUniqueOrThrow({ where: { fleetId_draftId: { fleetId: ACME, draftId: id } } });
+    expect(stored.clientSecret).not.toContain(DRAFT.clientSecret);
+  });
+
   it('finds a draft by an unguessable id in its own fleet only, until it expires', async () => {
     const drafts = createPrismaClientSecretDrafts(prisma);
 
