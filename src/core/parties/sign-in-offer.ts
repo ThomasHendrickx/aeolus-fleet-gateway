@@ -51,8 +51,7 @@ export type ClientChoiceRefusal =
   | { readonly kind: 'methodNotStated'; readonly stated: readonly TokenEndpointAuthMethod[] }
   | { readonly kind: 'noClientSecret' }
   | { readonly kind: 'secretForPublicClient' }
-  | { readonly kind: 'urlNotStated' }
-  | { readonly kind: 'documentNotStated' };
+  | { readonly kind: 'urlNotStated' };
 
 function suppliedMethodsOf(signIn: DiscoveredSignIn): TokenEndpointAuthMethod[] {
   return SUPPLIED_METHODS.filter((method) => signIn.tokenEndpointAuthMethods.includes(method));
@@ -92,9 +91,6 @@ export function checkClientChoice(signIn: DiscoveredSignIn, choice: SignInClient
       return hasSecret ? ok(undefined) : err({ kind: 'noClientSecret' });
     }
     case 'url':
-      if (!signIn.tokenEndpointAuthMethods.includes(PUBLIC_METHOD)) {
-        return err({ kind: 'urlNotStated' });
-      }
-      return choice.mode === 'document' && !signIn.isClientIdMetadataDocumentSupported ? err({ kind: 'documentNotStated' }) : ok(undefined);
+      return signIn.tokenEndpointAuthMethods.includes(PUBLIC_METHOD) ? ok(undefined) : err({ kind: 'urlNotStated' });
   }
 }

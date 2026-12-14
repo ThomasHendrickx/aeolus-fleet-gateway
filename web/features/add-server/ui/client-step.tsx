@@ -39,7 +39,7 @@ function keptOf(fields: Readonly<Record<string, string>>, scopes: readonly strin
  * the server's list (Q3). Next checks the choice against the sign-in and
  * says a refusal in place, keeping what was entered.
  */
-export function ClientStep({ state, action, onBack, fleetId, redirectUri }: { state: Extract<AddServerState, { step: 'client' }>; action: (form: FormData) => void; onBack: () => void; fleetId: string; redirectUri: string }) {
+export function ClientStep({ state, action, onBack, fleetId, redirectUri, urlClientsUrl }: { state: Extract<AddServerState, { step: 'client' }>; action: (form: FormData) => void; onBack: () => void; fleetId: string; redirectUri: string; urlClientsUrl: string }) {
   const { fields, offer } = state;
   const [chosen, setChosen] = useState<ClientSource | null>(sourceOf(fields.signInClientSource));
   const provider = signInProviderOf(offer.issuer);
@@ -57,11 +57,11 @@ export function ClientStep({ state, action, onBack, fleetId, redirectUri }: { st
         {refusal === null ? <SignInOffers offer={offer} provider={provider} /> : null}
         <ClientChoices offer={offer} chosen={chosen} isInvalid={refusal?.field === 'source'} onChoose={setChosen} />
         {chosen === 'fixed' ? <SuppliedClientFields fields={fields} offer={offer} provider={provider} redirectUri={redirectUri} refusal={refusal} /> : null}
-        {chosen === 'url' ? <UrlClientFields fields={fields} redirectUri={redirectUri} isModeInvalid={refusal?.field === 'urlMode'} /> : null}
+        {chosen === 'url' ? <UrlClientFields urlClientsUrl={urlClientsUrl} redirectUri={redirectUri} provider={provider} /> : null}
         {chosen === 'automatic' ? <p className="text-muted-foreground">The gateway registers a client of its own for this server when you add it.</p> : null}
         {offer.scopes.length === 0 ? (
-          // Google is asked for offline access even where it names no scopes to keep (Q4).
-          offer.isOfflineAccessAsked ? <p className="text-caption text-muted-foreground">{lastingSignInOf(provider.name)}</p> : null
+          // Google is asked for offline access even where it names no scopes to keep (Q4); any other server is asked for what it names (after-home-assistant).
+          offer.isOfflineAccessAsked ? <p className="text-caption text-muted-foreground">{lastingSignInOf(provider.name)}</p> : <p className="text-muted-foreground">Each person is asked for what {provider.name} names. It refreshes sign-ins by itself.</p>
         ) : (
           <div className="border-t border-border pt-3.5">
             <SignInScopesField scopes={offer.scopes} kept={keptOf(fields, offer.scopes)} provider={provider.name} isOfflineAccessAsked={offer.isOfflineAccessAsked} name={SIGN_IN_SCOPES_FIELD} />

@@ -346,7 +346,7 @@ function aContext(cookie: string | undefined, crewToken?: string): {
     addSignInServer: unused,
     readSignIn: unused,
     changeSignInScopes: unused,
-    partySignIn: { redirectUri: 'https://gateway.example/outside-parties/sign-in/done', start: unused, readOwn: unused, removeOwn: unused, list: unused, remove: unused },
+    partySignIn: { redirectUri: 'https://gateway.example/outside-parties/sign-in/done', urlClientsUrl: 'https://gateway.example/outside-oauth/clients', start: unused, readOwn: unused, removeOwn: unused, list: unused, remove: unused },
     crewParty: ({ name }) =>
       Promise.resolve(
         name === 'agentcore'

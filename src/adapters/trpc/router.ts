@@ -170,7 +170,7 @@ export interface Context {
   readSignIn: ReadSignIn;
   changeSignInScopes: ChangeSignInScopes;
   /** A person's own sign-in to an outside MCP server where each person signs in (decision 0067). */
-  partySignIn: { redirectUri: string; start: StartPartySignIn; readOwn: ReadOwnGrant; removeOwn: RemoveOwnGrant; list: ListGrants; remove: RemoveGrant };
+  partySignIn: { redirectUri: string; urlClientsUrl: string; start: StartPartySignIn; readOwn: ReadOwnGrant; removeOwn: RemoveOwnGrant; list: ListGrants; remove: RemoveGrant };
   addClientParty: AddClientParty;
   crewParty: CrewParty;
   listParties: ListParties;
@@ -519,7 +519,7 @@ const readSignInOutputSchema = z.object({
   }),
   clientRefusal: z
     .discriminatedUnion('kind', [
-      z.object({ kind: z.enum(['noDynamicRegistration', 'noFormSecretRegistration', 'noClientId', 'noClientSecret', 'secretForPublicClient', 'urlNotStated', 'documentNotStated']) }),
+      z.object({ kind: z.enum(['noDynamicRegistration', 'noFormSecretRegistration', 'noClientId', 'noClientSecret', 'secretForPublicClient', 'urlNotStated']) }),
       z.object({ kind: z.literal('methodNotStated'), stated: z.array(AUTH_METHOD_SCHEMA).readonly() }),
     ])
     .nullable(),
@@ -630,7 +630,7 @@ const CLIENT_SECRET_DRAFT_ID_MAX_LENGTH = 64;
 
 const signInClientChoiceSchema = z.discriminatedUnion('source', [
   z.strictObject({ source: z.literal('automatic') }),
-  z.strictObject({ source: z.literal('url'), mode: z.enum(['plain', 'document']) }),
+  z.strictObject({ source: z.literal('url') }),
   z.strictObject({
     source: z.literal('fixed'),
     clientId: z.string().min(1),
@@ -1250,8 +1250,8 @@ export const gatewayRouter = t.router({
      * person ship may.
      */
     signInConfiguration: managing(servedProcedure)
-      .output(z.object({ redirectUri: z.string() }))
-      .query(({ ctx }) => ({ redirectUri: ctx.partySignIn.redirectUri })),
+      .output(z.object({ redirectUri: z.string(), urlClientsUrl: z.string() }))
+      .query(({ ctx }) => ({ redirectUri: ctx.partySignIn.redirectUri, urlClientsUrl: ctx.partySignIn.urlClientsUrl })),
     startSignIn: servedProcedure
       .input(z.strictObject({ name: shipHandleSchema }))
       .output(z.object({ url: z.string() }))

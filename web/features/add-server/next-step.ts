@@ -65,7 +65,6 @@ export function credentialOf(form: FormData) {
     signInClientSecret: fieldOf(form, 'signInClientSecret'),
     signInClientSecretDraft: fieldOf(form, 'signInClientSecretDraft'),
     signInClientAuthMethod: fieldOf(form, 'signInClientAuthMethod'),
-    signInClientUrlMode: fieldOf(form, 'signInClientUrlMode'),
     // Sent only once the client step listed the scopes: before, every scope is asked.
     ...(form.has(SIGN_IN_SCOPES_FIELD) ? { signInScopes: fieldOf(form, SIGN_IN_SCOPES_FIELD) } : {}),
   });

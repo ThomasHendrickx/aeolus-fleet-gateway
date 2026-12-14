@@ -1,9 +1,10 @@
 /**
  * Use case: the gateway publishes a party's client metadata document at its
  * gateway URL client id (decision 0074), read by the party's authorization
- * server without any sign-in. Only a kept party whose URL client is in
- * document mode has one, so a retired party's URL answers none. The document
- * is public identity information: no person, grant, token or secret.
+ * server without any sign-in, as JSON or as an HTML page (oauth-fixed-clients
+ * Q2). Only a kept party with a gateway URL client has one, so a retired
+ * party's URL answers none. The document is public identity information: no
+ * person, grant, token or secret.
  */
 import { refuse, type DomainError } from '../shared/errors.js';
 import { ok, type Result } from '../shared/result.js';
@@ -29,7 +30,7 @@ export function createReadClientMetadataDocument(deps: {
   return async (clientId) => {
     const party = await deps.parties.findByUrlClient(clientId);
     const client = party?.kind === 'mcpServer' && party.credential.kind === 'personSignIn' ? party.credential.client : undefined;
-    if (party === undefined || client?.source !== 'url' || client.urlMode !== 'document' || client.clientId !== clientId) {
+    if (party === undefined || client?.source !== 'url' || client.clientId !== clientId) {
       return refuse('NO_CLIENT_METADATA_DOCUMENT', 'No live party publishes a client metadata document here');
     }
     return ok({

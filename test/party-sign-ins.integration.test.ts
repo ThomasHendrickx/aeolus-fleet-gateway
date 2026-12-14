@@ -225,8 +225,8 @@ describe('a person signs in to an outside MCP server for themselves', () => {
 });
 
 
-describe('sign-in with a plain gateway URL client', () => {
-  const client = { source: 'url', mode: 'plain' } as const;
+describe('sign-in with a gateway URL client', () => {
+  const client = { source: 'url' } as const;
   const urlOptions = { isRegistering: false, urlClientRedirectUri: `${PUBLIC_URL}/outside-parties/sign-in/done`, isRevoking: true };
 
   it('authorizes and redeems with its persisted URL identity, then retires its grant without deleting a client', async () => {
@@ -296,10 +296,11 @@ describe('sign-in with a plain gateway URL client', () => {
 });
 
 
-describe('sign-in with a gateway client metadata document (decision 0074)', () => {
-  const client = { source: 'url', mode: 'document' } as const;
-  /** The authorization server reads the document at the gateway, where this test serves its public address. */
-  const documentOptions = { isRegistering: false, isRevoking: true, clientMetadataDocuments: { read: (clientId: string) => fetch(clientId.replace(PUBLIC_URL, address)) } };
+describe('sign-in with a gateway URL client read as client metadata (decision 0074, oauth-fixed-clients Q2)', () => {
+  const client = { source: 'url' } as const;
+  const asJson = { headers: { accept: 'application/json' } };
+  /** The authorization server reads the client metadata as JSON at the gateway, where this test serves its public address. */
+  const documentOptions = { isRegistering: false, isRevoking: true, clientMetadataDocuments: { read: (clientId: string) => fetch(clientId.replace(PUBLIC_URL, address), asJson) } };
 
   it('signs in once the authorization server read the live document, and withdraws the document on retirement', async () => {
     await started(documentOptions, client);
@@ -315,7 +316,9 @@ describe('sign-in with a gateway client metadata document (decision 0074)', () =
     await expect(ownSignIn(MATHILDE_BROWSER)).resolves.toMatchObject({ state: 'signedIn' });
     expect(attio.registered).toEqual([]);
 
-    const published = await fetch(clientId.replace(PUBLIC_URL, address));
+    const page = await fetch(clientId.replace(PUBLIC_URL, address));
+    expect(await page.text()).toContain(`<link rel="redirect_uri" href="${PUBLIC_URL}/outside-parties/sign-in/done">`);
+    const published = await fetch(clientId.replace(PUBLIC_URL, address), asJson);
     expect(await published.json()).toEqual({
       client_id: clientId,
       client_name: 'Aeolus: attio',
