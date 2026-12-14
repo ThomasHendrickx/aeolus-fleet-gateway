@@ -34,7 +34,6 @@ The party store reads the credential with the party. Grant queries also inspect 
 
 ## 4. Questions for Thomas
 
-Each pick is a proposal until Thomas answers the card.
 
 ### Q1. Where does the gateway get its key?
 
@@ -44,7 +43,7 @@ A database copy must be useless on its own. The running gateway needs a key to u
 2. **A managed key service.** The gateway asks a separate key service to unlock its credentials.
 3. **None of these.** State the outcome you want instead.
 
-**Pick 1.** A dedicated deployment secret meets the database-copy goal with one operational dependency the operator already manages.
+**Decided (option 1).** A dedicated deployment secret meets the database-copy goal with one operational dependency the operator already manages.
 
 ### Q2. How is the gateway key replaced?
 
@@ -54,7 +53,7 @@ Changing the key must let existing connections keep working. A replacement can b
 2. **Replace the key while running.** Accept both keys during the change and reseal stored credentials in the background.
 3. **None of these.** State the outcome you want instead.
 
-**Pick 1.** One maintenance window avoids a permanent two-key read path for one user. Replacing the gateway key alone cannot undo a credential leak.
+**Decided (option 1).** One maintenance window avoids a permanent two-key read path for one user. Replacing the gateway key alone cannot undo a credential leak.
 
 ### Q3. Which parts of each connection record are sealed?
 
@@ -64,7 +63,7 @@ The gateway needs some connection details to list a service or tell someone to s
 2. **Seal whole credential records.** Open the record to read its public details as well as its secrets.
 3. **None of these.** State the outcome you want instead.
 
-**Pick 1.** Status and connection lists can work without opening credentials, and every usable secret follows the same rule.
+**Decided (option 1).** Status and connection lists can work without opening credentials, and every usable secret follows the same rule.
 
 ### Q4. How do existing plaintext rows move to sealed storage?
 
@@ -74,7 +73,7 @@ The existing connections need to work after the upgrade. Copies taken before sea
 2. **Reconnect after the upgrade.** Remove stored plaintext and ask the person to set up each connection and sign in again.
 3. **None of these.** State the outcome you want instead.
 
-**Pick 1.** A one-time conversion preserves the current connections and leaves one storage format.
+**Decided (option 1).** A one-time conversion preserves the current connections and leaves one storage format.
 
 ### Q5. What happens when the key is missing or cannot open a credential?
 
@@ -84,4 +83,51 @@ A missing or wrong key can stop a call or refresh. That failure should not look 
 2. **Hold the gateway offline.** Keep every gateway operation unavailable until the correct key returns.
 3. **None of these.** State the outcome you want instead.
 
-**Pick 1.** People can see what needs attention without losing a grant or permitting an unsealed write.
+**Decided (option 1).** People can see what needs attention without losing a grant or permitting an unsealed write.
+
+## 5. Flows
+
+### Store and use a credential
+
+```mermaid
+flowchart TD
+  A[Approve, sign in, refresh or configure a connection] --> B{Can the gateway seal the secret?}
+  B -- Yes --> C[Commit sealed fields and connection metadata together]
+  B -- No --> F[Report a credential storage error and keep existing records]
+  D[Read connection status] --> E[Read public fields only]
+  G[Call, refresh, verify or revoke] --> H{Can the gateway open the required fields?}
+  H -- Yes --> I[Use the credential in memory for this operation]
+  H -- No --> J[Report a credential error and preserve the grant]
+  I -- New credential returned --> B
+  I -- No credential returned --> K[Apply the existing operation outcome]
+```
+
+- Seal and open at the gateway's storage boundary. Bind each seal to its fleet, record and field so a copy moved elsewhere fails to open. Keep secret values and key material out of logs, status and fleet messages.
+- Check key availability before an outside call that can issue or rotate a credential. If a replacement cannot be stored, report failure and preserve the old local record. The outside service may already have invalidated that old credential.
+- Missing or wrong key material and an invalid seal refuse the affected operation. Keep connection status readable and surface the credential error without asking the person to sign in again. Restoring the correct key restores access to intact seals. A damaged seal needs an intact backup or a replacement credential.
+
+### Convert existing rows or replace the key
+
+```mermaid
+flowchart TD
+  A[Pause and drain all gateway writers] --> B[Supply the target key and the current key for rotation]
+  B --> C{Can every secret be converted and verified?}
+  C -- No --> D[Roll back and resolve the error before resuming]
+  C -- Yes --> E[Commit the conversion as one unit]
+  E --> F[Start all gateway processes with the target key]
+  F --> G{Can the gateway open converted credentials?}
+  G -- Yes --> H[Resume writes]
+  G -- No --> I[Keep writers paused and correct the deployed key]
+```
+
+The initial cutover seals the plaintext rows in section 3 and removes their plaintext fields as part of the conversion. Rotation opens the existing seals and writes new seals. The regular gateway uses one key and one storage format. If the process stops before commit, the original records remain. If it stops after commit, resume with the target key. Keep historical keys separately for the lifetime of backups that require them. Backups made before cutover still contain plaintext and must be tracked until retired.
+
+## 6. Build slices
+
+| Slice | Done when |
+| --- | --- |
+| 1. Gateway key and sealed fields | The gateway can seal and open a field with its dedicated deployment key. Missing or wrong keys, tampering and moving a seal across fleets, rows or fields are covered. |
+| 2. Outside credential paths | Party credentials, client secret drafts, grants, A2A webhooks and Slack use the same sealing rule. Integration tests verify stored values, status reads without opening secrets, and refusal without losing a grant or writing plaintext. |
+| 3. Maintenance cutover and rotation | An operator can convert the full vault and replace its key with all writers paused. Database tests cover rollback, interruption before and after commit, and restart with the correct key. Document the backup and key retention steps. |
+
+Deploy the sealed storage and maintenance tooling together. Run the cutover before starting gateway processes that use sealed storage.
