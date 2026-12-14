@@ -1,3 +1,5 @@
+import type { FleetId } from '@aeolus-fleet/common';
+
 import type { Clock } from '../shared/clock.js';
 import { err, ok, type Result } from '../shared/result.js';
 import type { SignInClient } from '../vault/credential.js';
@@ -14,7 +16,7 @@ const INVALID_GRANT = 'invalid_grant';
  * lost, the server having answered `invalid_grant`; or the person holds no
  * grant of the party any more.
  */
-export type RefreshFailure = { readonly kind: 'noRefreshToken' } | TokenRequestFailure | { readonly kind: 'lost'; readonly lost: GrantLost } | { readonly kind: 'removed' };
+export type RefreshFailure = { readonly kind: 'clientBroken' } | { readonly kind: 'noRefreshToken' } | TokenRequestFailure | { readonly kind: 'lost'; readonly lost: GrantLost } | { readonly kind: 'removed' };
 
 export type RefreshGrant = (input: { client: SignInClient; grant: PartyGrant }) => Promise<Result<PartyGrant, RefreshFailure>>;
 
@@ -29,8 +31,11 @@ export type RefreshGrant = (input: { client: SignInClient; grant: PartyGrant }) 
  * loses the grant, kept with when and why, and tells the person once (Q5,
  * Q6); any other refusal keeps it as it was.
  */
-export function createRefreshGrant(deps: { signIns: Pick<PartySignIns, 'refresh'>; grants: Pick<PartyGrants, 'change'>; tellSignInNeeded: TellSignInNeeded; clock: Clock }): RefreshGrant {
+export function createRefreshGrant(deps: { signIns: Pick<PartySignIns, 'refresh'>; grants: Pick<PartyGrants, 'change'>; tellSignInNeeded: TellSignInNeeded; clock: Clock; markClientBroken?: (input: { fleetId: FleetId; name: string; client: SignInClient; at: Date }) => Promise<void> }): RefreshGrant {
   return async ({ client, grant }) => {
+    if (client.brokenAt !== undefined) {
+      return err({ kind: 'clientBroken' });
+    }
     let failure: RefreshFailure | undefined;
     const losing: { lost: GrantLost | null } = { lost: null };
     const refreshed = async (held: PartyGrant): Promise<PartyGrant> => {
@@ -47,8 +52,12 @@ export function createRefreshGrant(deps: { signIns: Pick<PartySignIns, 'refresh'
       }
       const answered = await deps.signIns.refresh(client, held.refreshToken);
       if (!answered.isOk) {
+        if (answered.error.kind === 'refused' && answered.error.error === 'invalid_client') {
+          failure = { kind: 'clientBroken' };
+          return held;
+        }
         if (answered.error.kind === 'refused' && answered.error.error === INVALID_GRANT) {
-          const lost = { at: deps.clock.now(), why: answered.error.reason };
+          const lost = { at: deps.clock.now(), why: INVALID_GRANT };
           failure = { kind: 'lost', lost };
           losing.lost = lost;
           return { ...held, lost };
@@ -63,6 +72,9 @@ export function createRefreshGrant(deps: { signIns: Pick<PartySignIns, 'refresh'
     const kept = await deps.grants.change(grant, refreshed);
     if (kept === undefined) {
       return err({ kind: 'removed' });
+    }
+    if (failure?.kind === 'clientBroken') {
+      await deps.markClientBroken?.({ fleetId: grant.fleetId, name: grant.party, client, at: deps.clock.now() });
     }
     if (losing.lost !== null) {
       // Told once the loss is kept, never while the grant is held.

@@ -19,6 +19,8 @@ const REGISTERED_METHOD = 'client_secret_post';
 /** The method a gateway URL client signs in with: it holds no secret. */
 const PUBLIC_METHOD = 'none';
 
+const GOOGLE_CLIENT_ID = /^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/i;
+
 const SUPPLIED_METHODS: readonly TokenEndpointAuthMethod[] = ['none', 'client_secret_post', 'client_secret_basic'];
 
 export type ClientSource = SignInClientChoice['source'];
@@ -48,6 +50,7 @@ export type ClientChoiceRefusal =
   | { readonly kind: 'noDynamicRegistration' }
   | { readonly kind: 'noFormSecretRegistration' }
   | { readonly kind: 'noClientId' }
+  | { readonly kind: 'invalidGoogleClientId' }
   | { readonly kind: 'methodNotStated'; readonly stated: readonly TokenEndpointAuthMethod[] }
   | { readonly kind: 'noClientSecret' }
   | { readonly kind: 'secretForPublicClient' }
@@ -84,11 +87,16 @@ export function checkClientChoice(signIn: DiscoveredSignIn, choice: SignInClient
       if (!signIn.tokenEndpointAuthMethods.includes(choice.tokenEndpointAuthMethod)) {
         return err({ kind: 'methodNotStated', stated: suppliedMethodsOf(signIn) });
       }
-      const hasSecret = choice.clientSecret !== null && choice.clientSecret !== '';
-      if (choice.tokenEndpointAuthMethod === PUBLIC_METHOD) {
-        return choice.clientSecret === null ? ok(undefined) : err({ kind: 'secretForPublicClient' });
+      if (choice.tokenEndpointAuthMethod === PUBLIC_METHOD && choice.clientSecret !== null) {
+        return err({ kind: 'secretForPublicClient' });
       }
-      return hasSecret ? ok(undefined) : err({ kind: 'noClientSecret' });
+      if (choice.tokenEndpointAuthMethod !== PUBLIC_METHOD && !choice.clientSecret) {
+        return err({ kind: 'noClientSecret' });
+      }
+      if (isOfflineAccessAskedOf(signIn.issuer) && !GOOGLE_CLIENT_ID.test(choice.clientId)) {
+        return err({ kind: 'invalidGoogleClientId' });
+      }
+      return ok(undefined);
     }
     case 'url':
       return signIn.tokenEndpointAuthMethods.includes(PUBLIC_METHOD) ? ok(undefined) : err({ kind: 'urlNotStated' });

@@ -3,7 +3,7 @@ import { STEP_CONTENT_TYPE, type FleetId, type ShipId } from '@aeolus-fleet/comm
 import type { ConnectionStore } from '../connection/ports.js';
 import type { CallSender } from '../mcp-in/ports.js';
 import type { PartyStore } from '../parties/ports.js';
-import type { GrantLost } from './party-grant.js';
+import { CLIENT_CHANGED, type GrantLost } from './party-grant.js';
 import type { SignInNotices } from './ports.js';
 
 /** Tells a person a call needs their sign-in to a party, or that their grant of it was lost, unless they were told since their last sign-in. */
@@ -36,7 +36,9 @@ function stepOf({ noticeId, party, displayName, lost }: { noticeId: string; part
       : {
           id: noticeId,
           title,
-          why: `Your sign-in to ${party} ended: ${party} refused to refresh it (${lost.why}). Until you sign in again, your ships' calls to ${party} are refused.`,
+          why: lost.why === CLIENT_CHANGED
+            ? `Your sign-in to ${party} ended because the server's OAuth client id changed. Sign in again to let your ships call ${party}.`
+            : `Your sign-in to ${party} ended: ${party} refused to refresh it (${lost.why}). Until you sign in again, your ships' calls to ${party} are refused.`,
           link: pageUrl,
         },
   );

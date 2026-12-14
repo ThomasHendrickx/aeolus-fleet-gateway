@@ -70,6 +70,7 @@ export function createGrantCalls(deps: {
     await deps.tellSignInNeeded({ fleetId: server.fleetId, party: server.name, personShipId: person.shipId, lost: null });
     return errorResult(`${person.name}, who owns the calling ship, has no working sign-in to ${server.name}: sign in on ${deps.pageUrlOf(server.fleetId, server.name)}, then call again.`);
   };
+  const brokenClient = (server: SignInServerCalled) => errorResult(`No usable sign-in to ${server.name}: its OAuth client stopped working. A fleet manager can change it.`);
   const answered = (result: ToolResult): ToolCallOutcome => ({ kind: 'answered', result });
 
   /** The grant refreshed ahead of its access token's end (Q7); where the refresh fails, the token held while it has not ended, else the call's outcome now. */
@@ -84,6 +85,8 @@ export function createGrantCalls(deps: {
     }
     const isHeldTokenUsable = isUsable(granted.grant, now);
     switch (refreshed.error.kind) {
+      case 'clientBroken':
+        return { kind: 'outcome', outcome: answered(brokenClient(granted.server)) };
       case 'unreachable':
         return isHeldTokenUsable ? { kind: 'granted', granted } : { kind: 'outcome', outcome: { kind: 'notSent', reason: `The grant was not refreshed: ${refreshed.error.reason}` } };
       case 'noRefreshToken':
@@ -110,6 +113,9 @@ export function createGrantCalls(deps: {
 
   return {
     async grantOf({ server, senderShipId }) {
+      if (server.client.brokenAt !== undefined) {
+        return { kind: 'refused', result: brokenClient(server) };
+      }
       const found = await deps.callGrantOf({ fleetId: server.fleetId, party: server.name, senderShipId });
       switch (found.kind) {
         case 'unread':
@@ -136,6 +142,8 @@ export function createGrantCalls(deps: {
       const refreshed = await deps.refreshGrant({ client: granted.server.client, grant: granted.grant });
       if (!refreshed.isOk) {
         switch (refreshed.error.kind) {
+          case 'clientBroken':
+            return answered(brokenClient(granted.server));
           case 'unreachable':
             return { kind: 'notSent', reason: `The grant was not refreshed: ${refreshed.error.reason}` };
           case 'noRefreshToken':

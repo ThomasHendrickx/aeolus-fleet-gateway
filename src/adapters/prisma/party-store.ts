@@ -1,6 +1,8 @@
-import { idSchema } from '@aeolus-fleet/common';
+import { idSchema, type FleetId } from '@aeolus-fleet/common';
 import { z } from 'zod';
 
+import { CLIENT_CHANGED } from '../../core/party-grants/party-grant.js';
+import type { ReplaceSignInClient } from '../../core/parties/change-sign-in-client.js';
 import type { Party } from '../../core/parties/party.js';
 import type { PartyStore } from '../../core/parties/ports.js';
 import type { ToolSwitches } from '../../core/parties/tool-switches.js';
@@ -16,6 +18,8 @@ const credentialSchema: z.ZodType<McpServerCredential> = z.discriminatedUnion('k
 ]);
 
 const signInClientSchema: z.ZodType<SignInClient> = z.object({
+  brokenAt: z.iso.datetime().optional(),
+  revision: z.string().optional(),
   source: z.enum(['automatic', 'fixed', 'url']),
   isGatewayOwned: z.boolean(),
   tokenEndpointAuthMethod: z.enum(['none', 'client_secret_post', 'client_secret_basic']),
@@ -122,7 +126,7 @@ function outsideColumnsOf(party: Party) {
 }
 
 /** The parties, one row per fleet and name, each with its vault; and every crewed one, whose calls the gateway takes from its start. */
-export function createPrismaPartyStore(db: Db): PartyStore & { crewed(): Promise<Party[]> } {
+export function createPrismaPartyStore(db: Db): PartyStore & { crewed(): Promise<Party[]>; replaceSignInClient: ReplaceSignInClient; countActiveGrants(fleetId: FleetId, party: string): Promise<number>; markClientBroken(input: { fleetId: FleetId; name: string; client: SignInClient; at: Date }): Promise<void> } {
   return {
     crewed: async () => (await db.party.findMany({ where: { state: 'crewed' }, orderBy: [{ fleetId: 'asc' }, { name: 'asc' }] })).map(partyOf),
     find: async (fleetId, name) => {
@@ -166,6 +170,24 @@ export function createPrismaPartyStore(db: Db): PartyStore & { crewed(): Promise
     remove: async (fleetId, name) => {
       // One transaction: a party added again under the name finds no notice of the earlier one.
       await db.$transaction([db.party.deleteMany({ where: { fleetId, name } }), db.partySignInNotice.deleteMany({ where: { fleetId, party: name } })]);
+    },
+    countActiveGrants: (fleetId, party) => db.partyGrant.count({ where: { fleetId, party, lostAt: null } }),
+    replaceSignInClient: async ({ fleetId, name, requestId, previous, client, at }) => {
+      // Updating the client and ending its old grants form one transaction.
+      return db.$transaction(async (tx) => {
+        const updated = await tx.$executeRaw`UPDATE parties SET credential = jsonb_set(jsonb_set(credential, '{client}', ${JSON.stringify(client)}::jsonb), '{client,scope}', credential->'client'->'scope'), url_client_id = NULL WHERE fleet_id = ${fleetId} AND name = ${name} AND request_id = ${requestId} AND credential->>'kind' = 'personSignIn' AND credential->'client'->>'revision' IS NOT DISTINCT FROM ${previous.revision ?? null}`;
+        if (updated !== 1) {
+          return null;
+        }
+        if (previous.clientId === client.clientId) {
+          return { ended: [] };
+        }
+        const ended = await tx.partyGrant.updateManyAndReturn({ where: { fleetId, party: name, lostAt: null }, data: { lostAt: at, lostWhy: CLIENT_CHANGED }, select: { personShipId: true } });
+        return { ended: ended.map(({ personShipId }) => idSchema('ship').parse(personShipId)) };
+      });
+    },
+    async markClientBroken({ fleetId, name, client, at }) {
+      await db.$executeRaw`UPDATE parties SET credential = jsonb_set(credential, '{client,brokenAt}', to_jsonb(${at.toISOString()}::text)) WHERE fleet_id = ${fleetId} AND name = ${name} AND credential->>'kind' = 'personSignIn' AND credential->'client'->>'clientId' = ${client.clientId} AND credential->'client'->>'revision' IS NOT DISTINCT FROM ${client.revision ?? null} AND credential->'client'->>'brokenAt' IS NULL`;
     },
     keepSignInScope: async ({ fleetId, name }, { requestId, clientId, scope }) => {
       // One change to the client's scope alone, so a change made meanwhile to any other field of the party stays; a party replaced since it was read keeps its own.

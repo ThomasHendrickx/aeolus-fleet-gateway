@@ -126,7 +126,10 @@ export function createCompletePartySignIn(deps: {
       refreshedAt: null,
       lastUsedAt: null,
       lost: null,
-    });
+    }, client);
+    if (kept === 'clientChanged') {
+      return refused(at, { kind: 'SIGN_IN_FAILED', message: 'The client changed while you were signing in. Press Sign in again.' });
+    }
     if (kept === 'subjectTaken') {
       // Another person signed in as the same outside account meanwhile.
       return turnedAway();

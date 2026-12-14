@@ -72,7 +72,15 @@ beforeEach(async () => {
   const tellSignInNeeded = createTellSignInNeeded({ notices: memorySignInNotices(), connections, parties, sender, newNoticeId: () => 'notice-1', pageUrlOf });
   const grantCalls = createGrantCalls({
     callGrantOf: createCallGrantOf({ connections, door: ships.door, grants }),
-    refreshGrant: createRefreshGrant({ signIns: attio.signIns, grants, tellSignInNeeded, clock }),
+    refreshGrant: createRefreshGrant({
+      signIns: attio.signIns, grants, tellSignInNeeded, clock,
+      async markClientBroken({ fleetId, name, client, at }) {
+        const party = await parties.find(fleetId, name);
+        if (party?.kind === 'mcpServer') {
+          await parties.save({ ...party, credential: { kind: 'personSignIn', client: { ...client, brokenAt: at.toISOString() } } });
+        }
+      },
+    }),
     tellSignInNeeded,
     servers,
     grants,
@@ -565,6 +573,23 @@ describe('a call to a server where each person signs in goes out under its askin
       expect(grants.held).toMatchObject([{ lost: { at: NOW } }]);
       expect(sender.sent).toMatchObject([{ to: MATHILDE_SHIP_ID }]);
       expect(sender.sent[0]?.payload).toContain('Your sign-in to attio ended');
+    });
+
+    it('refuses calls once the shared client is broken and keeps the sign-in', async () => {
+      mathildeOwns();
+      const grant = aPartyGrant({ accessTokenEndsAt: ENDING_SOON });
+      await grants.keep(grant);
+      attio.state.failure = { kind: 'refused', error: 'invalid_client', reason: 'wrong client secret' };
+
+      await handCall({ party: ATTIO, delivery: SEARCH });
+      await grants.keep(aPartyGrant());
+      await handCall({ party: ATTIO, delivery: SECOND_SEARCH });
+
+      const refused = { content: [{ type: 'text', text: 'No usable sign-in to attio: its OAuth client stopped working. A fleet manager can change it.' }], isError: true };
+      expect(repliedTexts()).toEqual([refused, refused]);
+      expect(servers.called).toEqual([]);
+      expect(grants.held).toEqual([aPartyGrant()]);
+      expect(sender.sent).toEqual([]);
     });
 
     it('hands the call again, keeping the grant, when the authorization server does not answer the refresh of an ended access token (scenario 20)', async () => {

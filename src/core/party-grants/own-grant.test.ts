@@ -41,7 +41,7 @@ describe('a person reads their own sign-in to an outside MCP server (Q12)', () =
 
     await expect(reading()({ actor: MATHILDE, name: 'attio' })).resolves.toEqual({
       isOk: true,
-      value: { state: 'lost', outsideAccount: { subject: 'sub-1', name: 'mathilde@acme.example' }, signedInAt: new Date('2026-10-28T14:00:00.000Z'), lastUsedAt: null, lost },
+      value: { state: 'lost', outsideAccount: { subject: 'sub-1', name: 'mathilde@acme.example' }, signedInAt: new Date('2026-10-28T14:00:00.000Z'), lastUsedAt: null, lost: { ...lost, why: 'invalid_grant' } },
     });
   });
 

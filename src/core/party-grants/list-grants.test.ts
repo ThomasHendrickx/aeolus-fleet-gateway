@@ -56,7 +56,7 @@ describe("an approver sees every person's sign-in to an outside MCP server (Q12)
       isOk: true,
       value: {
         grants: [
-          { personShipId: JORIS_SHIP_ID, personName: 'joris', isYours: false, state: 'lost', outsideAccount: { subject: 'sub-2', name: null }, signedInAt: new Date('2026-10-28T14:00:00.000Z'), lastUsedAt: null, lost: LOST },
+          { personShipId: JORIS_SHIP_ID, personName: 'joris', isYours: false, state: 'lost', outsideAccount: { subject: 'sub-2', name: null }, signedInAt: new Date('2026-10-28T14:00:00.000Z'), lastUsedAt: null, lost: { ...LOST, why: 'invalid_grant' } },
           { personShipId: MATHILDE_SHIP_ID, personName: 'mathilde', isYours: false, state: 'signedIn', outsideAccount: { subject: 'sub-1', name: 'mathilde@acme.example' }, signedInAt: new Date('2026-10-28T14:00:00.000Z'), lastUsedAt: new Date('2026-10-28T14:30:00.000Z') },
         ],
         next: null,

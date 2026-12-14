@@ -59,6 +59,10 @@ describe('a client choice checked against the sign-in (Q7, decision 0074)', () =
     expect(checkClientChoice(GOOGLE_CALENDAR_SIGN_IN, { source: 'automatic' })).toEqual({ isOk: false, error: { kind: 'noDynamicRegistration' } });
   });
 
+  it('refuses a Google client id outside the Web application format', () => {
+    expect(checkClientChoice(GOOGLE_CALENDAR_SIGN_IN, { source: 'fixed', clientId: 'unrelated-id', clientSecret: 'a-secret', tokenEndpointAuthMethod: 'client_secret_post' })).toEqual({ isOk: false, error: { kind: 'invalidGoogleClientId' } });
+  });
+
   it('refuses automatic registration where the server cannot register a form secret client', () => {
     expect(checkClientChoice({ ...ATTIO_SIGN_IN, tokenEndpointAuthMethods: ['client_secret_basic'] }, { source: 'automatic' })).toEqual({ isOk: false, error: { kind: 'noFormSecretRegistration' } });
   });

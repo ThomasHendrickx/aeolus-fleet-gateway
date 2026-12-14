@@ -96,3 +96,26 @@ describe('your sign-in on a server where each person signs in (M2)', () => {
     expect((['signedIn', 'removed', 'failed', 'turnedAway', 'cancelled', 'unavailable'] as const).map((kind) => roleOf({ kind, serverError: null }))).toEqual(['status', 'status', 'alert', 'alert', 'status', 'alert']);
   });
 });
+
+describe('a provider refusal after signing in', () => {
+  function googleRefusal(outcome: SignInOutcome) {
+    return textOf(renderToStaticMarkup(createElement(OwnSignInCard, {
+      fleetId: FLEET, party: 'google-calendar', read: NOT_SIGNED_IN, outcome, now: NOW,
+      issuer: 'https://accounts.google.com',
+    })));
+  }
+
+  it('explains a refused Google client and offers to sign in again', () => {
+    const text = googleRefusal({ kind: 'failed', serverError: 'invalid_client' });
+    expect(text).toContain('Google refused the sign-in: invalid_client');
+    expect(text).toContain('Google did not accept the client id or secret.');
+    expect(text).toContain('Sign in again');
+  });
+
+  it('explains that Google denial can follow cancellation or Testing restrictions', () => {
+    const text = googleRefusal({ kind: 'cancelled', serverError: 'access_denied' });
+    expect(text).toContain('You did not allow google-calendar at Google');
+    expect(text).toContain('test users');
+    expect(text).toContain('Sign in again');
+  });
+});

@@ -3,11 +3,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'v
 
 import { createPrismaClient, type PrismaClient } from '../src/adapters/prisma/client.js';
 import { createPrismaFleetForgetter } from '../src/adapters/prisma/fleet-forgetter.js';
+import { createPrismaPartyStore } from '../src/adapters/prisma/party-store.js';
 import { createPrismaPartyGrants } from '../src/adapters/prisma/party-grants.js';
 import { createPrismaSignInNotices } from '../src/adapters/prisma/sign-in-notices.js';
 import { migratedDatabase } from './support/database.js';
 import type { PartyGrant } from '../src/core/party-grants/party-grant.js';
-import { JORIS_SHIP_ID, MATHILDE_SHIP_ID, aPartyGrant } from './support/party-grant-fakes.js';
+import { ATTIO_CLIENT, JORIS_SHIP_ID, MATHILDE_SHIP_ID, aPartyGrant, anAttioParty } from './support/party-grant-fakes.js';
 
 // Each person's grant of a party where each person signs in (decision
 // 0067), in the gateway's database: one per person and party, one per
@@ -300,5 +301,37 @@ describe("the notices of a missing sign-in in the gateway's database (Q6)", () =
     await createPrismaFleetForgetter(prisma).forget(ACME);
 
     await expect(prisma.partySignInNotice.count({ where: { fleetId: ACME } })).resolves.toBe(0);
+  });
+});
+
+describe('changing an added server’s OAuth client in Postgres', () => {
+  it('clears the broken state, keeps same-id grants and ends every active grant for another id', async () => {
+    const parties = createPrismaPartyStore(prisma);
+    const grants = createPrismaPartyGrants(prisma);
+    const current = anAttioParty({ fleetId: ACME, credential: { kind: 'personSignIn', client: ATTIO_CLIENT } });
+    await parties.save(current);
+    await grants.keep(aPartyGrant({ fleetId: ACME }));
+    await grants.keep(aPartyGrant({ fleetId: ACME, personShipId: JORIS_SHIP_ID, outsideAccount: { subject: 'sub-2', name: null } }));
+    await grants.keep(aPartyGrant({ fleetId: LABS }));
+
+    await parties.markClientBroken({ fleetId: ACME, name: current.name, client: ATTIO_CLIENT, at: NOW });
+    await expect(parties.find(ACME, current.name)).resolves.toMatchObject({ credential: { client: { brokenAt: NOW.toISOString() } } });
+    await expect(grants.due({ now: new Date('2026-10-29T04:30:00.000Z') })).resolves.toEqual([aPartyGrant({ fleetId: LABS })]);
+
+    const sameId = { ...ATTIO_CLIENT, revision: 'new-secret', clientSecret: 'replacement-secret' };
+    const change = { fleetId: ACME, name: current.name, requestId: current.requestId, at: NOW };
+    await expect(parties.replaceSignInClient({ ...change, previous: ATTIO_CLIENT, client: sameId })).resolves.toEqual({ ended: [] });
+    await parties.markClientBroken({ fleetId: ACME, name: current.name, client: ATTIO_CLIENT, at: NOW });
+    const repaired = await parties.find(ACME, current.name);
+    expect(repaired?.kind === 'mcpServer' && repaired.credential.kind === 'personSignIn' && repaired.credential.client.brokenAt).toBeUndefined();
+    await expect(parties.countActiveGrants(ACME, current.name)).resolves.toBe(2);
+
+    const otherId = { ...sameId, revision: 'new-id', clientId: 'replacement-client-id' };
+    const replaced = await parties.replaceSignInClient({ ...change, previous: sameId, client: otherId });
+    expect(new Set(replaced?.ended)).toEqual(new Set([JORIS_SHIP_ID, MATHILDE_SHIP_ID]));
+    await expect(grants.keep(aPartyGrant({ fleetId: ACME }), sameId)).resolves.toBe('clientChanged');
+    await expect(parties.countActiveGrants(ACME, current.name)).resolves.toBe(0);
+    await expect(parties.countActiveGrants(LABS, current.name)).resolves.toBe(1);
+    expect(await grants.clientChangeNoticesDue()).toHaveLength(2);
   });
 });

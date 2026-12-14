@@ -49,8 +49,13 @@ export function partyPageUrlOf(publicUrl: string): PageUrlOf {
   return (fleetId, party) => `${publicUrl}${OUTSIDE_PARTIES_PATH}/${encodeURIComponent(party)}?${new URLSearchParams({ fleet: fleetId }).toString()}`;
 }
 
-/** An OAuth error code as RFC 6749 spells one: anything else the address does not carry. */
-const ERROR_CODE = /^[\w.-]{1,64}$/;
+/** Recognized error codes are safe to show. A provider can return arbitrary text in its error field. */
+const OAUTH_ERRORS = new Set([
+  'invalid_request', 'invalid_client', 'invalid_grant', 'unauthorized_client', 'unsupported_grant_type',
+  'invalid_scope', 'access_denied', 'unsupported_response_type', 'server_error', 'temporarily_unavailable',
+  'invalid_redirect_uri', 'redirect_uri_mismatch', 'interaction_required', 'login_required',
+  'account_selection_required', 'consent_required',
+]);
 
 const backSchema = z.object({ code: z.string().optional(), state: z.string().optional(), error: z.string().optional(), iss: z.string().optional() });
 
@@ -86,7 +91,7 @@ export function registerPartySignInRoutes(server: FastifyInstance, deps: { compl
       return goTo({ party, said: { fleet: fleetId, 'sign-in': 'signed-in' } });
     }
     const refusal = completed.error;
-    const serverError: Record<string, string> = refusal.serverError !== null && ERROR_CODE.test(refusal.serverError) ? { error: refusal.serverError } : {};
+    const serverError: Record<string, string> = refusal.serverError !== null && OAUTH_ERRORS.has(refusal.serverError) ? { error: refusal.serverError } : {};
     const said: Record<string, string> = { 'sign-in': OUTCOMES[refusal.kind], ...serverError };
     return refusal.at === null ? goTo({ said }) : goTo({ party: refusal.at.party, said: { fleet: refusal.at.fleetId, ...said } });
   });

@@ -43,6 +43,8 @@ function refusalOf(signIn: DiscoveredSignIn, refusal: ClientChoiceRefusal): Err<
       return refuse('NO_DYNAMIC_REGISTRATION', `The authorization server ${signIn.issuer} offers no dynamic registration: choose a supplied client or a gateway URL`);
     case 'noFormSecretRegistration':
       return refuse('SIGN_IN_CHECK_FAILED', 'The authorization server does not support client_secret_post registration.');
+    case 'invalidGoogleClientId':
+      return refuse('SIGN_IN_CHECK_FAILED', 'Enter the Web application client id from Google Cloud, ending in .apps.googleusercontent.com.');
     case 'noClientId':
     case 'noClientSecret':
     case 'secretForPublicClient':

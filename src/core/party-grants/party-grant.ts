@@ -8,7 +8,9 @@ export interface OutsideAccount {
   readonly name: string | null;
 }
 
-/** A grant the authorization server would no longer refresh (Q5): when, and why as the server said it. */
+/** When and why the grant ended. */
+export const CLIENT_CHANGED = 'client_changed';
+
 export interface GrantLost {
   readonly at: Date;
   readonly why: string;

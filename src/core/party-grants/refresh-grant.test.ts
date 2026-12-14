@@ -95,7 +95,7 @@ describe('one refresh at a time per grant (Q7, L19)', () => {
 });
 
 describe('a refresh the server answers invalid_grant loses the grant (Q5, Q6)', () => {
-  const LOST = { at: AT, why: 'invalid_grant: the refresh token is unknown or used' };
+  const LOST = { at: AT, why: 'invalid_grant' };
 
   it('keeps the grant lost, with when and why, and answers it lost (scenario 19)', async () => {
     attio.state.refreshes.clear();
@@ -120,10 +120,10 @@ describe('a refresh the server answers invalid_grant loses the grant (Q5, Q6)', 
     expect(told).toEqual([]);
   });
 
-  it('answers another refusal of the server, keeping the grant as it was and telling no one', async () => {
+  it('marks a refused client as broken, keeping the grant and telling no person', async () => {
     attio.state.failure = { kind: 'refused', error: 'invalid_client', reason: 'invalid_client: the client is unknown' };
 
-    await expect(refresh({ client: ATTIO_CLIENT, grant: aPartyGrant() })).resolves.toEqual({ isOk: false, error: { kind: 'refused', error: 'invalid_client', reason: 'invalid_client: the client is unknown' } });
+    await expect(refresh({ client: ATTIO_CLIENT, grant: aPartyGrant() })).resolves.toEqual({ isOk: false, error: { kind: 'clientBroken' } });
     expect(grants.held).toEqual([aPartyGrant()]);
     expect(told).toEqual([]);
   });

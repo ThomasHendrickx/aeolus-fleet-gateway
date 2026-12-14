@@ -10,7 +10,7 @@ export type AuthMethod = 'none' | 'client_secret_post' | 'client_secret_basic';
 
 /** The gateway's refusal of a client choice, or none chosen at all. */
 export type ClientRefusal =
-  | { kind: 'noDynamicRegistration' | 'noFormSecretRegistration' | 'noClientId' | 'noClientSecret' | 'secretForPublicClient' | 'urlNotStated' | 'noChoice' }
+  | { kind: 'noDynamicRegistration' | 'noFormSecretRegistration' | 'noClientId' | 'invalidGoogleClientId' | 'noClientSecret' | 'secretForPublicClient' | 'urlNotStated' | 'noChoice' }
   | { kind: 'methodNotStated'; stated: readonly AuthMethod[] };
 
 export type RefusedField = 'source' | 'clientId' | 'authentication' | 'secret';
@@ -49,6 +49,8 @@ export function clientRefusalTextOf(refusal: ClientRefusal, sent: { issuer: stri
     }
     case 'noClientId':
       return { title: 'Enter the client id', description: `${provider.name} shows it beside the client you created.`, field: 'clientId', fieldError: 'Enter the client id' };
+    case 'invalidGoogleClientId':
+      return { title: 'Check the Google client id', description: 'Copy the Web application client id from Google Cloud.', field: 'clientId', fieldError: 'The client id ends in .apps.googleusercontent.com' };
     case 'noClientSecret':
       return { title: 'Enter the client secret', description: `Form secret and Basic send a secret: ${provider.name} shows it once, when you create the client.`, field: 'secret', fieldError: 'Enter the client secret' };
     case 'secretForPublicClient':

@@ -40,6 +40,7 @@ import type { AddA2aAgent, AddA2aAgentRefusal } from '../../core/parties/add-a2a
 import type { MarkA2aAgent, MarkA2aAgentRefusal } from '../../core/a2a-out/mark-a2a-agent.js';
 import type { AddSignInServer, AddSignInServerRefusal } from '../../core/parties/add-sign-in-server.js';
 import type { ReadSignIn } from '../../core/parties/read-sign-in.js';
+import type { ChangeSignInClient } from '../../core/parties/change-sign-in-client.js';
 import type { ChangeSignInScopes, ChangeSignInScopesRefusal } from '../../core/parties/change-sign-in-scopes.js';
 import type { ApprovedSignInPartyRefusal } from '../../core/party-grants/approved-sign-in-party.js';
 import type { EndAccountGrants } from '../../core/party-grants/end-account-grants.js';
@@ -169,6 +170,8 @@ export interface Context {
   /** What an outside server's sign-in offers, read before its client is chosen (oauth-fixed-clients Q7). */
   readSignIn: ReadSignIn;
   changeSignInScopes: ChangeSignInScopes;
+  changeSignInClient: ChangeSignInClient;
+  readSignInClient: (input: { fleetId: FleetId; name: string; canManage: boolean }) => Promise<z.infer<typeof signInClientViewSchema>>;
   /** A person's own sign-in to an outside MCP server where each person signs in (decision 0067). */
   partySignIn: { redirectUri: string; urlClientsUrl: string; start: StartPartySignIn; readOwn: ReadOwnGrant; removeOwn: RemoveOwnGrant; list: ListGrants; remove: RemoveGrant };
   addClientParty: AddClientParty;
@@ -519,7 +522,7 @@ const readSignInOutputSchema = z.object({
   }),
   clientRefusal: z
     .discriminatedUnion('kind', [
-      z.object({ kind: z.enum(['noDynamicRegistration', 'noFormSecretRegistration', 'noClientId', 'noClientSecret', 'secretForPublicClient', 'urlNotStated']) }),
+      z.object({ kind: z.enum(['noDynamicRegistration', 'noFormSecretRegistration', 'noClientId', 'invalidGoogleClientId', 'noClientSecret', 'secretForPublicClient', 'urlNotStated']) }),
       z.object({ kind: z.literal('methodNotStated'), stated: z.array(AUTH_METHOD_SCHEMA).readonly() }),
     ])
     .nullable(),
@@ -627,6 +630,14 @@ const credentialInputSchema = z.discriminatedUnion('kind', [
  */
 /** A draft id is 43 characters; a little room, and no more. */
 const CLIENT_SECRET_DRAFT_ID_MAX_LENGTH = 64;
+
+const signInClientViewSchema = z.strictObject({
+  clientId: z.string(),
+  redirectUri: z.string(),
+  tokenEndpointAuthMethod: AUTH_METHOD_SCHEMA,
+  brokenAt: z.string().nullable(),
+  waiting: z.int().nonnegative(),
+}).nullable();
 
 const signInClientChoiceSchema = z.discriminatedUnion('source', [
   z.strictObject({ source: z.literal('automatic') }),
@@ -1048,6 +1059,22 @@ export const gatewayRouter = t.router({
           throw new TRPCError({ code: READ_SIGN_IN_CODES[read.error.kind], message: read.error.message });
         }
         return read.value;
+      }),
+    /** Public OAuth client details. Only fleet managers see whether the client is broken. */
+    signInClient: servedProcedure
+      .input(z.strictObject({ name: shipHandleSchema }))
+      .output(signInClientViewSchema)
+      .query(({ ctx, input }) => ctx.readSignInClient({ fleetId: ctx.fleetId, name: input.name, canManage: ctx.scopes.includes('fleet:manage') })),
+    /** Replace the client with a supplied credential. The secret travels only in the mutation body. */
+    changeSignInClient: managing(servedProcedure)
+      .input(z.strictObject({ name: shipHandleSchema, clientId: z.string().min(1), clientSecret: z.string().nullable(), tokenEndpointAuthMethod: AUTH_METHOD_SCHEMA }))
+      .mutation(async ({ ctx, input }) => {
+        const changed = await ctx.changeSignInClient({ fleetId: ctx.fleetId, ...input });
+        if (!changed.isOk) {
+          const codes = { NO_SIGN_IN: 'NOT_FOUND', SIGN_IN_CHECK_FAILED: 'BAD_REQUEST', CONFLICT: 'CONFLICT' } as const;
+          throw new TRPCError({ code: codes[changed.error.kind], message: changed.error.message });
+        }
+        return null;
       }),
     /**
      * An actor holding fleet:manage changes, on a server's page, which scopes
