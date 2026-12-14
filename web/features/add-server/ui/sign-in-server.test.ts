@@ -151,8 +151,8 @@ describe("the client step: what the server's sign-in offers (after-client, Q7)",
       expect(markup).not.toContain('name="signInClientSecret"');
     });
 
-    it('says each person is asked for what a server naming no scopes names, then Next', () => {
-      expect(textOf(chosen())).toMatch(/there\. No secret and nothing to register\. Each person is asked for what home\.example\.org names\. It refreshes sign-ins by itself\. Next Back to the address$/);
+    it('says each person is asked for what a server naming no scopes names, promising no lasting sign-in it may not give, then Next', () => {
+      expect(textOf(chosen())).toMatch(/there\. No secret and nothing to register\. Each person is asked for what home\.example\.org names\. If it gives no lasting sign-in, they sign in again when theirs ends\. Next Back to the address$/);
     });
   });
 
