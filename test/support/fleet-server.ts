@@ -162,7 +162,7 @@ const PORT_TAKEN = 'exited before it listened';
  * persistence or concurrency can request a fresh migration and fleet:init.
  * A taken port is retried with a new database and port.
  */
-export async function startFleetServer(adminUrl: string, options: { aPort?: () => Promise<number>; isFresh?: boolean } = {}): Promise<FleetServer> {
+export async function startFleetServer(adminUrl: string, options: { aPort?: () => Promise<number>; isFresh?: boolean; environment?: Record<string, string> } = {}): Promise<FleetServer> {
   const aPort = options.aPort ?? aFreePort;
   const bin = coreBin();
   for (let attempt = 1; ; attempt += 1) {
@@ -187,7 +187,7 @@ export async function startFleetServer(adminUrl: string, options: { aPort?: () =
     const ticket = options.isFresh ? await initialiseFleet(bin, { DATABASE_URL: databaseUrl, PUBLIC_URL: url }) : undefined;
     let core: { stop(): Promise<void> };
     try {
-      core = await startCore(bin, { databaseUrl, port });
+      core = await startCore(bin, { databaseUrl, port, environment: options.environment });
     } catch (error) {
       if (attempt < START_ATTEMPTS && error instanceof Error && error.message.includes(PORT_TAKEN)) {
         continue;
@@ -207,10 +207,10 @@ export async function startFleetServer(adminUrl: string, options: { aPort?: () =
 }
 
 /** Starts core's `start` on a port, answering once it listens. */
-export async function startCore(bin: string, options: { databaseUrl: string; port: number }): Promise<{ stop(): Promise<void> }> {
+export async function startCore(bin: string, options: { databaseUrl: string; port: number; environment?: Record<string, string> | undefined }): Promise<{ stop(): Promise<void> }> {
   const url = `http://127.0.0.1:${String(options.port)}`;
   const child = spawn(process.execPath, [bin, 'start'], {
-    env: { ...process.env, DATABASE_URL: options.databaseUrl, PUBLIC_URL: url, HOST: '127.0.0.1', PORT: String(options.port), LOG_LEVEL: 'info' },
+    env: { ...process.env, DATABASE_URL: options.databaseUrl, PUBLIC_URL: url, HOST: '127.0.0.1', PORT: String(options.port), LOG_LEVEL: 'info', ...options.environment },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stdout = '';
