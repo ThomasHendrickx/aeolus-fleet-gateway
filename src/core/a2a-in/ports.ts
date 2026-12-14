@@ -35,7 +35,7 @@ interface ConfigKey { taskId: string; id: string }
 export interface PushConfigs {
   /** Keeps the config, in place of one of the same task and id. */
   save(config: PushConfig): Promise<void>;
-  find(caller: Caller, key: ConfigKey): Promise<PushConfig | undefined>;
+  find(caller: Caller, key: ConfigKey & { read?: 'metadata' }): Promise<PushConfig | undefined>;
   /** The task's configs, oldest first, at most the limit after the cursor; the cursor of the next page, none at the end. */
   list(caller: Caller, page: { taskId: string; limit: number; after?: string }): Promise<{ configs: PushConfig[]; next: string | null }>;
   /** Removes the config and the pushes still to make for it: whether there was one. */

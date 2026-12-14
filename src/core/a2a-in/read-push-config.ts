@@ -13,7 +13,7 @@ export function createReadPushConfig(deps: { calls: Pick<ClientCalls, 'findTask'
     if ((await deps.calls.findTask(caller, taskId)) === undefined) {
       return refuse('TASK_NOT_FOUND', `No task ${taskId}`);
     }
-    const config = await deps.configs.find(caller, { taskId, id });
+    const config = await deps.configs.find(caller, { taskId, id, read: 'metadata' });
     return config === undefined ? refuse('PUSH_CONFIG_NOT_FOUND', `No push config ${id} on the task ${taskId}`) : ok(pushConfigViewOf(config));
   };
 }

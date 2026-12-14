@@ -13,7 +13,7 @@ interface CredentialField {
 export function createCredentialFields(environment: Readonly<Record<string, string | undefined>>) {
   const key = environment.GATEWAY_CREDENTIAL_KEY;
 
-  function sealerFor(field: CredentialField) {
+  function requireKey() {
     if (key === undefined) {
       throw new Error('Gateway credential key is unavailable');
     }
@@ -22,12 +22,19 @@ export function createCredentialFields(environment: Readonly<Record<string, stri
       throw new Error('Gateway credential key is unavailable');
     }
 
+    return key;
+  }
+
+  function sealerFor(field: CredentialField) {
     // The tuple keeps each storage coordinate distinct in the key derivation.
     const label = JSON.stringify(['credential-field', field.fleetId, field.recordType, field.recordId, field.field]);
-    return createSealer(key, label);
+    return createSealer(requireKey(), label);
   }
 
   return {
+    requireKey(): void {
+      requireKey();
+    },
     seal(field: CredentialField, value: unknown): string {
       return sealerFor(field).seal(value);
     },

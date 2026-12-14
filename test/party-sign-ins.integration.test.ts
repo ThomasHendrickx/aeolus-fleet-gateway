@@ -123,7 +123,8 @@ async function ownSignIn(browser: string) {
 async function keptGrants() {
   const prisma = createPrismaClient(databaseUrl);
   try {
-    return await prisma.partyGrant.findMany({ orderBy: { personShipId: 'asc' } });
+    const grants = await createPrismaPartyGrants(prisma).ofParty(fleetId, { party: 'attio', after: null, limit: 10 });
+    return grants.map((grant) => ({ ...grant, subject: grant.outsideAccount.subject, lostAt: grant.lost?.at ?? null }));
   } finally {
     await prisma.$disconnect();
   }

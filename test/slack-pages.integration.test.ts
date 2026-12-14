@@ -6,6 +6,7 @@ import { z } from 'zod';
 
 import { createPrismaRoutes } from '../src/adapters/prisma/routes.js';
 import { createPrismaClient, type PrismaClient } from '../src/adapters/prisma/client.js';
+import { createPrismaSlackWorkspaces } from '../src/adapters/prisma/slack-stores.js';
 import { commission, register, signIn } from './support/argo.js';
 import { charlotteIn, PAGASAE_APP_CLIENT, PAGASAE_CLIENT, startFakePagasae, type FakePagasae } from './support/fake-pagasae.js';
 import { startFakeSlack, type FakeSlack } from './support/fake-slack.js';
@@ -150,7 +151,7 @@ describe('connecting Slack on the Slack page', () => {
 
   it('shows a configuration token Slack refused later, with Connect again', async () => {
     // Slack revoked the kept token: its next rotation, due now, is refused.
-    await prisma.slackWorkspace.updateMany({ data: { configExpiresAt: new Date(), configRefreshToken: 'xoxe-1-revoked' } });
+    await createPrismaSlackWorkspaces(prisma).change(fleetId, (workspace) => Promise.resolve({ ...workspace, token: { ...workspace.token, expiresAt: new Date(), refreshToken: 'xoxe-1-revoked' } }));
 
     const refused = textOf(await (await sent('slack-disconnect-form', { path: '/slack/disconnect' })).text());
 

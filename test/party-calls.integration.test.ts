@@ -151,7 +151,8 @@ const noSignIn = (person: string) => `${person}, who owns the calling ship, has 
 async function keptGrants() {
   const prisma = createPrismaClient(databaseUrl);
   try {
-    return await prisma.partyGrant.findMany();
+    const grants = await createPrismaPartyGrants(prisma).ofParty(fleetId, { party: 'attio', after: null, limit: 10 });
+    return grants.map((grant) => ({ ...grant, subject: grant.outsideAccount.subject, lostAt: grant.lost?.at ?? null }));
   } finally {
     await prisma.$disconnect();
   }

@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { createShipAliases } from '../src/adapters/crypto/ship-aliases.js';
 import { createPrismaClient } from '../src/adapters/prisma/client.js';
+import { createPrismaPushStore } from '../src/adapters/prisma/push-store.js';
 import { createGatewayApp, type GatewayApp } from '../src/app.js';
 import { commission, register, signIn } from './support/argo.js';
 import { migratedDatabase } from './support/database.js';
@@ -390,7 +391,7 @@ describe("an outside A2A client's message is a message its proxy ship sends (dec
     const task = await sent({ messageId: 'm-1', text: 'Quote 40 chairs.' });
     // A config whose name came to resolve inside after it was set: kept here as the set would have kept it.
     const prisma = createPrismaClient(setting.databaseUrl);
-    await prisma.a2aPushConfig.create({ data: { fleetId: await fleetIdOf(setting), taskId: task.id, id: 'hook-1', party: 'supplier', url: 'https://localhost/a2a', token: 'tok-1', createdAt: new Date(), noticedMark: 'before', isFollowing: true } });
+    await createPrismaPushStore(prisma).save({ fleetId: await fleetIdOf(setting), taskId: task.id, id: 'hook-1', party: 'supplier', url: 'https://localhost/a2a', token: 'tok-1', authentication: null, createdAt: new Date(), noticedMark: 'before', isFollowing: true });
 
     const delivery = await receiveOne(setting.fleet, procurement.crewToken);
     await replyTo(procurement.crewToken, { to: supplierShipId, inReplyTo: delivery?.messageId ?? '', payload: '40 chairs: 2000 euros.' });

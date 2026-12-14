@@ -5,6 +5,7 @@ import type { TellSignInNeeded } from '../../core/party-grants/tell-sign-in-need
 import type { PartyGrants } from '../../core/party-grants/ports.js';
 import type { PrismaClient } from './client.js';
 import { Prisma, type PartyGrant as PartyGrantRow } from './generated/client.js';
+import { outsideCredentialFields } from './outside-credential-fields.js';
 
 /** Prisma's code for a row a unique key already holds. */
 const UNIQUE_VIOLATION = 'P2002';
@@ -15,15 +16,16 @@ const DUE_PER_ROUND = 100;
 /** How long a change holding a grant may take: a refresh waits on the authorization server, at most its answer wait. */
 const CHANGE_TIMEOUT_MS = 30_000;
 
-function grantOf(row: PartyGrantRow): PartyGrant {
+function grantOf(row: PartyGrantRow, read: 'credential' | 'metadata' = 'credential'): PartyGrant {
+  const fields = grantFields(row);
   return {
     fleetId: idSchema('fleet').parse(row.fleetId),
     party: row.party,
     personShipId: idSchema('ship').parse(row.personShipId),
     accountId: row.accountId,
     outsideAccount: { subject: row.subject, name: row.outsideAccountName },
-    accessToken: row.accessToken,
-    refreshToken: row.refreshToken,
+    accessToken: read === 'metadata' ? '' : fields.openString('accessToken', row.accessToken),
+    refreshToken: read === 'metadata' || row.refreshToken === null ? null : fields.openString('refreshToken', row.refreshToken),
     accessTokenEndsAt: row.accessTokenEndsAt,
     signedInAt: row.signedInAt,
     refreshedAt: row.refreshedAt,
@@ -33,9 +35,14 @@ function grantOf(row: PartyGrantRow): PartyGrant {
 }
 
 /** The grant's fields a row keeps beside its key. */
+function grantFields(grant: Pick<PartyGrantRow, 'fleetId' | 'party' | 'personShipId'>) {
+  return outsideCredentialFields(grant.fleetId, { recordType: 'PartyGrant', recordId: JSON.stringify([grant.party, grant.personShipId]) });
+}
+
 function rowOf(grant: PartyGrant) {
+  const fields = grantFields(grant);
   const { accountId, outsideAccount, accessToken, refreshToken, accessTokenEndsAt, signedInAt, refreshedAt, lastUsedAt, lost } = grant;
-  return { accountId, subject: outsideAccount.subject, outsideAccountName: outsideAccount.name, accessToken, refreshToken, accessTokenEndsAt, signedInAt, refreshedAt, lastUsedAt, lostAt: lost?.at ?? null, lostWhy: lost?.why ?? null };
+  return { accountId, subject: outsideAccount.subject, outsideAccountName: outsideAccount.name, accessToken: fields.seal('accessToken', accessToken), refreshToken: refreshToken === null ? null : fields.seal('refreshToken', refreshToken), accessTokenEndsAt, signedInAt, refreshedAt, lastUsedAt, lostAt: lost?.at ?? null, lostWhy: lost?.why ?? null };
 }
 
 /**
@@ -45,15 +52,19 @@ function rowOf(grant: PartyGrant) {
  * on the subject (Q13). A change holds the grant's row (FOR UPDATE) until it
  * is kept, so two gateway instances refresh a grant one at a time.
  */
-export function createPrismaPartyGrants(db: PrismaClient): PartyGrants & { clientChangeNoticesDue(): Promise<Parameters<TellSignInNeeded>[0][]> } {
+export function createPrismaPartyGrants(db: PrismaClient): Omit<PartyGrants, 'ofPerson' | 'ofParty'> & {
+  ofPerson(fleetId: Parameters<PartyGrants['ofPerson']>[0], grant: Parameters<PartyGrants['ofPerson']>[1] & { read?: 'metadata' }): ReturnType<PartyGrants['ofPerson']>;
+  ofParty(fleetId: Parameters<PartyGrants['ofParty']>[0], asked: Parameters<PartyGrants['ofParty']>[1] & { read?: 'metadata' }): ReturnType<PartyGrants['ofParty']>;
+  clientChangeNoticesDue(): Promise<Parameters<TellSignInNeeded>[0][]>;
+} {
   return {
-    ofPerson: async (fleetId, { party, personShipId }) => {
+    ofPerson: async (fleetId, { party, personShipId, read }) => {
       const row = await db.partyGrant.findUnique({ where: { fleetId_party_personShipId: { fleetId, party, personShipId } } });
-      return row === null ? undefined : grantOf(row);
+      return row === null ? undefined : grantOf(row, read);
     },
-    ofParty: async (fleetId, { party, after, limit }) => {
+    ofParty: async (fleetId, { party, after, limit, read }) => {
       const rows = await db.partyGrant.findMany({ where: { fleetId, party, ...(after === null ? {} : { personShipId: { gt: after } }) }, orderBy: { personShipId: 'asc' }, take: limit });
-      return rows.map(grantOf);
+      return rows.map((row) => grantOf(row, read));
     },
     // A round's read, off every request path: one row per person, across the fleets.
     persons: async () => {
@@ -62,11 +73,11 @@ export function createPrismaPartyGrants(db: PrismaClient): PartyGrants & { clien
     },
     ofPersonShip: async (fleetId, personShipId) => {
       const rows = await db.partyGrant.findMany({ where: { fleetId, personShipId } });
-      return rows.map(grantOf);
+      return rows.map((row) => grantOf(row));
     },
     ofAccount: async (fleetId, accountId) => {
       const rows = await db.partyGrant.findMany({ where: { fleetId, accountId } });
-      return rows.map(grantOf);
+      return rows.map((row) => grantOf(row));
     },
     ofSubject: async (fleetId, { party, subject }) => {
       const row = await db.partyGrant.findUnique({ where: { fleetId_party_subject: { fleetId, party, subject } } });
@@ -130,7 +141,7 @@ export function createPrismaPartyGrants(db: PrismaClient): PartyGrants & { clien
         WHERE g.lost_at IS NULL AND g.refresh_token IS NOT NULL AND p.credential->'client'->>'brokenAt' IS NULL
           AND (g.access_token_ends_at <= ${new Date(now.getTime() + REFRESH_AHEAD_MS)} OR COALESCE(g.refreshed_at, g.signed_in_at) < ${idleSince})
         ORDER BY g.access_token_ends_at ASC NULLS LAST LIMIT ${DUE_PER_ROUND}`;
-      return rows.map(grantOf);
+      return rows.map((row) => grantOf(row));
     },
     clientChangeNoticesDue: async () => {
       const rows = await db.$queryRaw<{ fleetId: string; party: string; personShipId: string; at: Date }[]>`

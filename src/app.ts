@@ -53,6 +53,7 @@ import { createListGrants } from './core/party-grants/list-grants.js';
 import { createRemoveGrant } from './core/party-grants/remove-grant.js';
 import { createStartPartySignIn } from './core/party-grants/start-party-sign-in.js';
 import { signInServersOf } from './core/parties/sign-in-servers.js';
+import { createCredentialFields } from './adapters/crypto/credential-fields.js';
 import { createPartySignIns } from './adapters/oauth/party-sign-ins.js';
 import { createPartySignInSeals } from './adapters/crypto/party-sign-in-seals.js';
 import { registerClientMetadataDocumentRoutes, urlClientIdOf, urlClientsUrlOf } from './adapters/http/client-metadata-document-routes.js';
@@ -520,6 +521,11 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
   const declareGatewayScopes = createDeclareGatewayScopes({ door, store: connections });
   const authenticateOperator = createAuthenticateOperator({ sessions: createFleetConsoleSessions(options.fleetUrl) });
   const parties = createPrismaPartyStore(prisma);
+  const partyStatus: typeof parties = {
+    ...parties,
+    find: (fleetId, name) => parties.findMetadata(fleetId, name),
+    list: (fleetId) => parties.list(fleetId, 'metadata'),
+  };
   // The OAuth server's clients and tokens: a client party's secret and tokens change as its proxy ship's crew does.
   const oauthClients = createPrismaOAuthClients(prisma);
   const issuedTokens = createPrismaIssuedTokens(prisma);
@@ -530,7 +536,15 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
   const requirements = createPrismaScopeRequirements(prisma);
   const partyGrants = createPrismaPartyGrants(prisma);
   const signInNotices = createPrismaSignInNotices(prisma);
-  const partySignIns = createPartySignIns();
+  const requireCredentialKey = () => { createCredentialFields(process.env).requireKey(); };
+  const outsideSignIns = createPartySignIns();
+  const partySignIns: typeof outsideSignIns = {
+    ...outsideSignIns,
+    redeemCode: async (client, asked) => {
+      requireCredentialKey();
+      return outsideSignIns.redeemCode(client, asked);
+    },
+  };
   // A server where each person signs in is listed under a person's grant (decision 0067, Q15).
   const connectionOf = createListingConnectionOf({ grants: partyGrants, clock });
   const stateParty = createStateParty({ parties, servers, connectionOf, door, marks, requirements, timing: callTiming });
@@ -539,10 +553,10 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
   const agentCards = createHttpAgentCards({ timeoutMs: AGENT_CARD_TIMEOUT_MS });
   const stateA2aAgent = createStateA2aAgent({ parties, cards: agentCards, door, requirements, timing: callTiming });
   const checkScopes = createCheckRequiredScopes({ connections, door });
-  const readScopeRequirements = createReadScopeRequirements({ parties, requirements });
+  const readScopeRequirements = createReadScopeRequirements({ parties: partyStatus, requirements });
   const readListedScopes = createReadListedScopes({ connections, door });
   const approvingDeps = { parties, connections, fleet: createProxyShipsAsActor(options.fleetUrl), credentialOf: (actor: Actor, sent: ActorCredential) => credentialOf(actor, sent) };
-  const checkApproving = createCheckApproving(approvingDeps);
+  const checkApproving = createCheckApproving({ ...approvingDeps, parties: partyStatus });
   const setScopeRequirements = createSetScopeRequirements({
     parties,
     requirements,
@@ -674,8 +688,8 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
   const changePartyOwner = createChangePartyOwner(asActor);
   const changePartyScopes = createChangePartyScopes(asActor);
   const proxyShipReads = createProxyShipReads(options.fleetUrl);
-  const listParties = createListParties({ parties, fleet: proxyShipReads, credentialOf: (actor, sent) => credentialOf(actor, sent) });
-  const readParty = createReadParty({ parties, fleet: proxyShipReads, credentialOf: (actor, sent) => credentialOf(actor, sent) });
+  const listParties = createListParties({ parties: partyStatus, fleet: proxyShipReads, credentialOf: (actor, sent) => credentialOf(actor, sent) });
+  const readParty = createReadParty({ parties: partyStatus, fleet: proxyShipReads, credentialOf: (actor, sent) => credentialOf(actor, sent) });
   const listOwnerChoices = createListOwnerChoices({ ships: createFleetShips(options.fleetUrl), credentialOf: (actor, sent) => credentialOf(actor, sent) });
   const activeShips = createActiveShips(options.fleetUrl);
   const readYourFleet = createReadYourFleet({ ships: activeShips, credentialOf: (actor, sent) => credentialOf(actor, sent) });
@@ -944,7 +958,7 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
       readInboxState: createReadInboxState({ ...asCrew, opened }),
       readWaitingCount: createReadWaitingCount({ ...asCrew, opened }),
       readWaitingAmong: createReadWaitingAmong({ ...asCrew, opened }),
-      readBridgeHome: createReadBridgeHome({ ...asCrew, opened, entries, outcomes, changes, clock, sightings: staleSightings, connections, routes, defaults: routingDefaults, parties, ownStepPartyOf: ownStepPartyOf(options.publicUrl ?? DEFAULT_PUBLIC_URL), ...placesOffered }),
+      readBridgeHome: createReadBridgeHome({ ...asCrew, opened, entries, outcomes, changes, clock, sightings: staleSightings, connections, routes, defaults: routingDefaults, parties: partyStatus, ownStepPartyOf: ownStepPartyOf(options.publicUrl ?? DEFAULT_PUBLIC_URL), ...placesOffered }),
       readRecord: createReadRecord({ ...asCrew, outcomes, connections, routes, defaults: routingDefaults, ...placesOffered }),
       openDelivery: createOpenDelivery({ ...asCrew, opened, changes, outcomes, clock }),
       readItem: createReadItem({ ...asCrew, opened, entries, connections, routes, defaults: routingDefaults, ...placesOffered }),
@@ -1057,7 +1071,27 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
     log: server.log,
   });
   const slackWorkspaces = createPrismaSlackWorkspaces(prisma);
-  const slackTooling = createSlackTooling({ apiUrl: slackApiUrl });
+  const slackWorkspaceStatus = { find: (fleetId: Parameters<typeof slackWorkspaces.find>[0]) => slackWorkspaces.find(fleetId, 'metadata') };
+  const slackAppStatus = {
+    gatewayBot: (fleetId: Parameters<typeof slackApps.gatewayBot>[0]) => slackApps.gatewayBot(fleetId, 'metadata'),
+    all: (fleetId: Parameters<typeof slackApps.all>[0]) => slackApps.all(fleetId, 'metadata'),
+  };
+  const slackApi = createSlackTooling({ apiUrl: slackApiUrl });
+  const slackTooling: typeof slackApi = {
+    ...slackApi,
+    rotateConfigurationToken: async (refreshToken) => {
+      requireCredentialKey();
+      return slackApi.rotateConfigurationToken(refreshToken);
+    },
+    makeApp: async (accessToken, description) => {
+      requireCredentialKey();
+      return slackApi.makeApp(accessToken, description);
+    },
+    completeInstall: async (install) => {
+      requireCredentialKey();
+      return slackApi.completeInstall(install);
+    },
+  };
   const slackInstallStates = createSlackInstallSeals(options.gatewaySecret);
   const installRedirectUrl = `${issuer}${SLACK_INSTALL_PATH}`;
   const linkRedirectUrl = `${issuer}${SLACK_LINK_PATH}`;
@@ -1095,23 +1129,23 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
   const proxyShips: ProxyShipKinds = { kindOf: async (fleetId, shipId) => (await parties.list(fleetId)).find((party) => party.proxyShipId === shipId)?.kind };
   const slackAddresses = { installRedirectUrl, eventsUrl: `${issuer}${SLACK_EVENTS_PATH}`, actionsUrl: `${issuer}${SLACK_ACTIONS_PATH}`, linkRedirectUrl };
   const slack: Context['slack'] = {
-    readSlack: createReadSlack({ workspaces: slackWorkspaces, apps: slackApps, ships: slackShips }),
+    readSlack: createReadSlack({ workspaces: slackWorkspaceStatus, apps: slackAppStatus, ships: slackShips }),
     connectSlack: createConnectSlack({ slack: slackTooling, workspaces: slackWorkspaces, apps: slackApps, shipNames, clock, addresses: slackAddresses }),
     startInstall: createStartInstall({ slack: slackTooling, apps: slackApps, workspaces: slackWorkspaces, takeAccessToken, states: slackInstallStates, ships: slackShips, credentialOf: credentialOf, clock, addresses: slackAddresses }),
     disconnectSlack: createDisconnectSlack({ slack: slackTooling, workspaces: slackWorkspaces, apps: slackApps, takeAccessToken }),
-    listExposable: createListExposable({ ships: slackShips, apps: slackApps, proxyShips, credentialOf: credentialOf }),
+    listExposable: createListExposable({ ships: slackShips, apps: slackAppStatus, proxyShips, credentialOf: credentialOf }),
     exposeShip: createExposeShip({ slack: slackTooling, apps: slackApps, ships: slackShips, proxyShips, takeAccessToken, credentialOf: credentialOf, clock, addresses: slackAddresses }),
     removeBot: createRemoveBot({ slack: slackTooling, apps: slackApps, ships: slackShips, takeAccessToken, credentialOf: credentialOf }),
     readSlackLink: createReadSlackLink({
-      workspaces: slackWorkspaces,
-      apps: slackApps,
+      workspaces: slackWorkspaceStatus,
+      apps: slackAppStatus,
       links: slackLinks,
       askToLink: createAskToLinkSlack({ steps: slackLinkSteps, connections, sender: door, newStepId: randomUUID, linkUrlOf: (fleetId) => `${linkPageUrl}?${new URLSearchParams({ fleet: fleetId }).toString()}` }),
     }),
     // Where no pagasae is set no one signs in, so no account has a person ship to link.
     startLink: createStartLink({ workspaces: slackWorkspaces, apps: slackApps, signIn: slackSignIn, states: slackLinkStates, crewPersonShip: person?.crewPersonShip ?? (() => Promise.resolve(err({ kind: 'noPersonShip' as const }))), clock, linkRedirectUrl }),
     unlinkSlack: createUnlinkSlack({ links: slackLinks }),
-    readSlackDroppedOut: createReadSlackDroppedOut({ apps: slackApps, links: slackLinks, routes, defaults: routingDefaults }),
+    readSlackDroppedOut: createReadSlackDroppedOut({ apps: slackAppStatus, links: slackLinks, routes, defaults: routingDefaults }),
   };
   const slackEvents = createPrismaSlackEvents(prisma);
   const slackSends = createSlackEventWorker({
@@ -1179,7 +1213,14 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
     return decided;
   };
   // A person's own sign-in to a server where each person signs in (decision 0067), sent back to the redirect URI every party's client was registered with.
-  const authorizationServers = createAuthorizationServers();
+  const authorizationServerApi = createAuthorizationServers();
+  const authorizationServers: typeof authorizationServerApi = {
+    ...authorizationServerApi,
+    register: async (endpoint, client) => {
+      requireCredentialKey();
+      return authorizationServerApi.register(endpoint, client);
+    },
+  };
   const clientSecretDrafts = createPrismaClientSecretDrafts(prisma);
   const partySignInRedirectUri = `${issuer}${PARTY_SIGN_IN_DONE_PATH}`;
   const partySignInSeals = createPartySignInSeals(options.gatewaySecret);
@@ -1187,9 +1228,9 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
     redirectUri: partySignInRedirectUri,
     urlClientsUrl: urlClientsUrlOf(issuer),
     start: createStartPartySignIn({ servers: signInServersOf(parties), seals: partySignInSeals, signIns: partySignIns, secrets: oauthSecrets, clock, redirectUri: partySignInRedirectUri }),
-    readOwn: createReadOwnGrant({ servers: signInServersOf(parties), grants: partyGrants }),
+    readOwn: createReadOwnGrant({ servers: signInServersOf(partyStatus), grants: { ofPerson: (fleetId, grant) => partyGrants.ofPerson(fleetId, { ...grant, read: 'metadata' }) } }),
     removeOwn: createRemoveOwnGrant({ servers: signInServersOf(parties), grants: partyGrants, signIns: partySignIns }),
-    list: createListGrants({ ...approvingDeps, grants: partyGrants, ships: createShipNames(options.fleetUrl) }),
+    list: createListGrants({ ...approvingDeps, parties: partyStatus, grants: { ofParty: (fleetId, asked) => partyGrants.ofParty(fleetId, { ...asked, read: 'metadata' }) }, ships: createShipNames(options.fleetUrl) }),
     remove: createRemoveGrant({ ...approvingDeps, grants: partyGrants, signIns: partySignIns }),
   };
   registerClientMetadataDocumentRoutes(server, { read: createReadClientMetadataDocument({ parties, redirectUri: partySignInRedirectUri }), publicUrl: issuer });
@@ -1233,7 +1274,7 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
       clock,
     }),
     async readSignInClient({ fleetId, name, canManage }) {
-      const server = await signInServersOf(parties).find(fleetId, name);
+      const server = await signInServersOf(partyStatus).find(fleetId, name);
       const client = server?.client;
       if (client == null) {
         return null;
