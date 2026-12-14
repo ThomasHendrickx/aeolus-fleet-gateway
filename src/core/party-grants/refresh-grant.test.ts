@@ -95,7 +95,7 @@ describe('one refresh at a time per grant (Q7, L19)', () => {
 });
 
 describe('a refresh the server answers invalid_grant loses the grant (Q5, Q6)', () => {
-  const LOST = { at: AT, why: 'invalid_grant: the refresh token is unknown or used' };
+  const LOST = { at: AT, why: 'invalid_grant' };
 
   it('keeps the grant lost, with when and why, and answers it lost (scenario 19)', async () => {
     attio.state.refreshes.clear();

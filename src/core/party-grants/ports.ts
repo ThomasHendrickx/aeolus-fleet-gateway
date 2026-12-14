@@ -55,7 +55,7 @@ export interface PartyGrants {
   /** A grant of the party whose access token may still be sent, the most recently used first, then the most recently signed in (Q15). */
   usable(fleetId: FleetId, asked: { party: string; now: Date }): Promise<PartyGrant | undefined>;
   /** Keeps the grant in place of the person's earlier one; none kept when another person's grant of the party names its outside account, as two sign-ins at once find. */
-  keep(grant: PartyGrant): Promise<'kept' | 'subjectTaken'>;
+  keep(grant: PartyGrant, client?: SignInClient): Promise<'kept' | 'subjectTaken' | 'clientChanged'>;
   /**
    * Holds the person's grant while the change runs, so one change at a time
    * runs on it, also across gateway instances, and keeps the grant it

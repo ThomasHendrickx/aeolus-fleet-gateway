@@ -171,3 +171,26 @@ export async function retireParty(_previous: FormState, form: FormData): Promise
   }
   redirect(inFleet(OUTSIDE_PARTIES_PATH, fleetId));
 }
+
+/** Change the supplied OAuth client for this server. Only the mutation receives the submitted secret. */
+export async function changeSignInClient(_previous: FormState, form: FormData): Promise<FormState> {
+  const name = fieldOf(form, NAME_FIELD);
+  const fleetId = fieldOf(form, FLEET_FIELD);
+  const method = fieldOf(form, 'signInClientAuthMethod');
+  if (method !== 'none' && method !== 'client_secret_post' && method !== 'client_secret_basic') {
+    return { kind: 'refused', message: 'Choose a client authentication method.' };
+  }
+  const api = await requestApi(fleetId);
+  try {
+    await api.parties.changeSignInClient.mutate({
+      name,
+      clientId: fieldOf(form, 'signInClientId'),
+      clientSecret: method === 'none' ? null : fieldOf(form, 'signInClientSecret'),
+      tokenEndpointAuthMethod: method,
+    });
+  } catch (error) {
+    return { kind: 'refused', message: refusalMessageOf(error) };
+  }
+  revalidatePath(partyPath(name));
+  return { kind: 'done', message: 'The OAuth client was changed.' };
+}

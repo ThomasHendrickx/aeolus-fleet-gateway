@@ -1,5 +1,6 @@
 'use client';
 
+import { Clock } from 'lucide-react';
 import { useId, useState } from 'react';
 
 import { InlineError, Input, Label } from '@aeolus-fleet/ui';
@@ -28,13 +29,13 @@ function FieldError({ refusal, field, id }: { refusal: ClientRefusalText | null;
  * authentication starts at the first secret method the server states. A
  * refused client shows only the redirect URI beside the fields to correct.
  */
-export function SuppliedClientFields({ fields, offer, provider, redirectUri, refusal }: { fields: Readonly<Record<string, string>>; offer: SignInOffer; provider: SignInProvider; redirectUri: string; refusal: ClientRefusalText | null }) {
+export function SuppliedClientFields({ fields, offer, provider, redirectUri, refusal, isChanging = false }: { fields: Readonly<Record<string, string>>; offer: Pick<SignInOffer, 'suppliedMethods'>; provider: SignInProvider; redirectUri: string; refusal: ClientRefusalText | null; isChanging?: boolean }) {
   const fieldId = useId();
   const sent = fields.signInClientAuthMethod;
   const [method, setMethod] = useState<AuthMethod>(isAuthMethod(sent) ? sent : (offer.suppliedMethods.find((stated) => stated !== 'none') ?? 'none'));
   return (
     <div className="grid gap-3.5 border-t border-border pt-3.5">
-      {refusal === null ? (
+      {refusal === null && !isChanging ? (
         <>
           <div className={LABEL}>
             <span>
@@ -76,6 +77,12 @@ export function SuppliedClientFields({ fields, offer, provider, redirectUri, ref
           <FieldError refusal={refusal} field="secret" id={fieldId + '-secret-error'} />
           <span id={fieldId + '-secret-help'} className="text-meta text-muted-foreground">Kept on the gateway. Never shown again, never sent to a ship.</span>
         </Label>
+      )}
+      {provider.testingWarning === null ? null : (
+        <p className="flex items-start gap-2 rounded-md border border-tone-waiting-border bg-tone-waiting-bg px-3 py-2 text-tone-waiting-fg">
+          <Clock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span>{provider.testingWarning}</span>
+        </p>
       )}
     </div>
   );

@@ -15,6 +15,7 @@ import { Tag } from '../../../web/features/outside-parties/ui/tag';
 import { AgentNeeds } from '../../../web/features/outside-party/tools-table/ui/agent-needs';
 import { approvalOf, ToolsSection } from '../../../web/features/outside-party/tools-table/ui/tools-section';
 import { readOwnSignIn } from '../../../web/features/outside-party/hooks/read-own-sign-in';
+import { BrokenClientCard } from '../../../web/features/outside-party/ui/broken-client-card';
 import type { SignInOutcome } from '../../../web/features/outside-party/own-sign-in';
 import { EveryonesSignInsSkeleton } from '../../../web/features/outside-party/ui/everyones-sign-ins';
 import { EveryonesSignInsSection } from '../../../web/features/outside-party/ui/everyones-sign-ins-section';
@@ -92,13 +93,34 @@ export async function OutsideParty({ page, name, outcome }: { page: SignedInPage
   const address = outsideAddressOf(party);
   const isApprover = scopes.includes(APPROVING_SCOPE);
   const isSignIn = party.kind === 'mcpServer' && party.credentialKind === SIGN_IN_CREDENTIAL.kind;
-  const [cards, agentNeeds, ownSignIn, listedScopes] = await Promise.all([
+  const [cards, agentNeeds, ownSignIn, listedScopes, signInClient] = await Promise.all([
     party.kind === 'a2aClient' ? readOf(api.parties.cardAddresses.query({ name })) : undefined,
     party.kind === 'a2aAgent' ? Promise.all([readOf(api.parties.scopeRequirements.query({ name })), isApprover ? approvalOf({ api, name }) : { canChange: false, listed: null, reason: null }]) : undefined,
     isSignIn ? readOwnSignIn({ api, fleetId, name }) : undefined,
     isApprover ? readOf(api.parties.listedScopes.query()) : undefined,
+    isSignIn && (scopes.includes(RETIRING_SCOPE) || outcome?.serverError === 'invalid_client') ? readOf(api.parties.signInClient.query({ name })) : undefined,
   ]);
   const descriptions = new Map<string, string>([...Object.entries(CORE_SCOPE_DESCRIPTIONS), ...(listedScopes?.isOk === true ? listedScopes.value.scopes.map(({ scope, description }): [string, string] => [scope, description]) : [])]);
+  const client = signInClient?.isOk === true ? signInClient.value : null;
+  const changeClientUrl = inFleet(partyPath(party.name, 'change'), fleetId) + '#oauth-client';
+  const canChangeClient = scopes.includes(RETIRING_SCOPE);
+  const ownCard = ownSignIn === undefined ? null : <OwnSignInCard fleetId={fleetId} party={party.name} read={ownSignIn} outcome={outcome} now={new Date()} {...(party.kind === 'mcpServer' && party.signInScopes !== null ? { issuer: party.signInScopes.issuer, address: party.url, ...(client === null ? {} : { client }), ...(canChangeClient ? { changeClientUrl } : {}) } : {})} />;
+  if (client?.brokenAt != null && party.kind === 'mcpServer' && party.signInScopes !== null) {
+    return (
+      <div className="grid max-w-160 gap-3">
+        <h1 className="text-heading-touch font-semibold max-sm:sr-only">{name}</h1>
+        <BrokenClientCard client={client} issuer={party.signInScopes.issuer} changeClientUrl={changeClientUrl} />
+      </div>
+    );
+  }
+  if (ownSignIn?.kind === 'read' && ((outcome?.kind === 'failed' && outcome.serverError === 'invalid_client') || (outcome?.kind === 'cancelled' && outcome.serverError === 'access_denied'))) {
+    return (
+      <div className="grid max-w-160 gap-3">
+        <h1 className="text-heading-touch font-semibold max-sm:sr-only">{name}</h1>
+        {ownCard}
+      </div>
+    );
+  }
   const change = (
     <a href={inFleet(partyPath(party.name, 'change'), fleetId)} className="text-primary hover:underline" data-testid="outside-party-change">
       Change
@@ -120,6 +142,12 @@ export async function OutsideParty({ page, name, outcome }: { page: SignedInPage
           {scopes.includes(GRANTING_SCOPE) ? change : null}
         </Fact>
         {party.kind === 'mcpServer' || party.kind === 'a2aAgent' ? <Fact label="Credential">{ADDED_CREDENTIAL_KINDS.find(({ kind }) => kind === party.credentialKind)?.label}</Fact> : null}
+        {client !== null && canChangeClient && client.brokenAt === null && outcome?.serverError !== 'invalid_client' ? (
+          <Fact label="OAuth client">
+            <span className="break-all font-mono">{client.clientId}</span>
+            <a href={changeClientUrl} className="text-primary hover:underline">Change the client</a>
+          </Fact>
+        ) : null}
         {address === null ? null : (
           <Fact label={ADDRESS_LABELS[party.kind]}>
             <span className="font-mono">{address}</span>
@@ -145,7 +173,7 @@ export async function OutsideParty({ page, name, outcome }: { page: SignedInPage
         // Changed with fleet:manage, as adding the server needs (oauth-fixed-clients Q3).
         <SignInScopesCard fleetId={fleetId} party={party.name} scopes={party.signInScopes} canChange={scopes.includes(RETIRING_SCOPE)} />
       ) : null}
-      {ownSignIn === undefined ? null : <OwnSignInCard fleetId={fleetId} party={party.name} read={ownSignIn} outcome={outcome} now={new Date()} />}
+      {ownCard}
       {isSignIn && isApprover ? (
         <Suspense fallback={<EveryonesSignInsSkeleton party={party.name} />}>
           <EveryonesSignInsSection api={api} fleetId={fleetId} name={party.name} />

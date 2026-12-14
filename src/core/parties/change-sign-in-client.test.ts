@@ -12,15 +12,18 @@ describe('changing an added server’s OAuth client', () => {
     const grant = aPartyGrant();
     const current = { ...ATTIO_CLIENT, brokenAt: '2026-12-13T21:04:00.000Z' };
     const peopleTold: string[] = [];
-    let held = current;
+    let held: typeof ATTIO_CLIENT = current;
     const change = createChangeSignInClient({
-      find: async () => anAttioParty({ credential: { kind: 'personSignIn', client: current } }),
-      replace: async ({ client }) => {
-        held = { ...client, brokenAt: '' };
-        return { ended: client.clientId === current.clientId ? [] : [grant.personShipId] };
+      find: () => Promise.resolve(anAttioParty({ credential: { kind: 'personSignIn', client: current } })),
+      replace: ({ client }) => {
+        held = client;
+        return Promise.resolve({ ended: client.clientId === current.clientId ? [] : [grant.personShipId] });
       },
-      check: async () => true,
-      tellSignInNeeded: async ({ personShipId }) => { peopleTold.push(personShipId); },
+      check: () => Promise.resolve(true),
+      tellSignInNeeded: ({ personShipId }) => {
+        peopleTold.push(personShipId);
+        return Promise.resolve();
+      },
       newRevision: () => 'replacement-revision',
       clock: { now: () => new Date('2026-12-14T10:00:00.000Z') },
     });
@@ -28,6 +31,7 @@ describe('changing an added server’s OAuth client', () => {
     await expect(change({ fleetId: FLEET_ID, name: 'attio', clientId, clientSecret: 'new-secret', tokenEndpointAuthMethod: 'client_secret_post' })).resolves.toMatchObject({ isOk: true });
     expect(held.clientId).toBe(clientId);
     expect(held.clientSecret).toBe('new-secret');
+    expect(held.brokenAt).toBeUndefined();
     expect(peopleTold).toEqual(losesGrant ? [grant.personShipId] : []);
   });
 });

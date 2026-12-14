@@ -346,6 +346,8 @@ function aContext(cookie: string | undefined, crewToken?: string): {
     addSignInServer: unused,
     readSignIn: unused,
     changeSignInScopes: unused,
+    changeSignInClient: unused,
+    readSignInClient: unused,
     partySignIn: { redirectUri: 'https://gateway.example/outside-parties/sign-in/done', urlClientsUrl: 'https://gateway.example/outside-oauth/clients', start: unused, readOwn: unused, removeOwn: unused, list: unused, remove: unused },
     crewParty: ({ name }) =>
       Promise.resolve(
@@ -2429,5 +2431,24 @@ describe("changing the scopes kept on a server's page (oauth-fixed-clients Q3)",
 
   it('refuses an actor without fleet:manage', async () => {
     await expect(gatewayRouter.createCaller(aContext(VIEWER_COOKIE).context).parties.changeSignInScopes({ name: 'google-calendar', keptScopes: [] })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+});
+
+describe('changing an added OAuth client', () => {
+  const change = { name: 'google-calendar', clientId: '1234567890-abc.apps.googleusercontent.com', clientSecret: 'replacement', tokenEndpointAuthMethod: 'client_secret_post' as const };
+
+  it('only lets a fleet manager change the client', async () => {
+    await expect(gatewayRouter.createCaller(aContext(VIEWER_COOKIE).context).parties.changeSignInClient(change)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('keeps a replacement secret exclusively on the write path', async () => {
+    const { context } = aContext(ARGO_COOKIE);
+    const received: unknown[] = [];
+    context.changeSignInClient = (input) => {
+      received.push(input);
+      return Promise.resolve(ok(undefined));
+    };
+    await expect(gatewayRouter.createCaller(context).parties.changeSignInClient(change)).resolves.toBeNull();
+    expect(received).toEqual([{ fleetId: FLEET, ...change }]);
   });
 });

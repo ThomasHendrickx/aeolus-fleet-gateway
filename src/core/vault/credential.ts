@@ -23,6 +23,8 @@ export type TokenEndpointAuthMethod = 'none' | 'client_secret_post' | 'client_se
 
 /** One party's issuer-bound client, shared by its per-person grants (decision 0074). */
 export interface SignInClient {
+  readonly brokenAt?: string;
+  readonly revision?: string;
   readonly source: 'automatic' | 'fixed' | 'url';
   readonly isGatewayOwned: boolean;
   readonly tokenEndpointAuthMethod: TokenEndpointAuthMethod;

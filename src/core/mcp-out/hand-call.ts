@@ -215,7 +215,7 @@ export function createHandCall(deps: {
     }
     // The grant as it is now, at hand-over: one removed while the call waited refuses it, one signed in lets it through.
     let callTool = (call: ToolCall): Promise<ToolCallOutcome> => deps.servers.callTool({ url: party.url, credential: party.credential, party: { fleetId: party.fleetId, name: party.name } }, call);
-    const { credential } = party;
+    const { credential } = now?.kind === 'mcpServer' ? now : party;
     if (credential.kind === 'personSignIn') {
       const found = await deps.grantCalls.grantOf({ server: { fleetId: party.fleetId, name: party.name, url: party.url, client: credential.client }, senderShipId: delivery.senderShipId });
       switch (found.kind) {

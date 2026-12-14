@@ -7,6 +7,7 @@ import { EVERY_FIFTY_TOOL, startFiftyTools, type FiftyTools } from './fixtures/f
 import { charlotteIn, PAGASAE_APP_CLIENT, PAGASAE_CLIENT, startFakePagasae, type FakePagasae } from './support/fake-pagasae.js';
 import { aFreePort, aNewDatabaseUrl, startFleetServer, type FleetServer } from './support/fleet-server.js';
 import { startGateway, type RunningGateway } from './support/gateway-bin.js';
+import { ATTIO_CLIENT, anAttioParty } from './support/party-grant-fakes.js';
 import { TEST_GATEWAY_SECRET } from './support/mcp-client.js';
 
 // The parties pages are the web app's (header design part 5): its server
@@ -342,6 +343,30 @@ describe('the parties pages, as the account signed in', () => {
     expect(person).not.toContain('The server did not answer');
     expect(turnedAway).toContain('Not signed inThat attio account is another person&#x27;s sign-in in this fleet: sign in as your own.');
     expect(noPerson).toContain('Your sign-inSigning in needs a person ship in Acme.');
+  }, 60_000);
+
+  it('shows only managers the broken client and keeps the secret off its detail and Change pages', async () => {
+    const prisma = createPrismaClient(gatewayDatabaseUrl);
+    const parties = createPrismaPartyStore(prisma);
+    const name = 'broken-client';
+    const client = { ...ATTIO_CLIENT, clientSecret: 'a-secret-only-the-gateway-knows', brokenAt: '2026-12-13T21:04:00.000Z' };
+    await parties.save(anAttioParty({ fleetId: FLEET, name, state: 'commissioning', proxyShipId: null, crewToken: null, credential: { kind: 'personSignIn', client } }));
+    await prisma.$disconnect();
+
+    const path = `/outside-parties/${name}`;
+    const [manager, reader, change] = await Promise.all([
+      fetch(`${address}${path}?fleet=${FLEET}`, { headers: PAGE }).then((response) => response.text()),
+      fetch(`${address}${path}?fleet=${FLEET}`, { headers: { ...PAGE, cookie: `aeolus_account_session=${READER_SIGN_IN}` } }).then((response) => response.text()),
+      fetch(`${address}${path}/change?fleet=${FLEET}`, { headers: PAGE }).then((response) => response.text()),
+    ]);
+
+    expect(manager).toContain('The OAuth client stopped working');
+    expect(manager).toContain('Change the client');
+    expect(reader).not.toContain('The OAuth client stopped working');
+    expect(change).toContain('data-testid="outside-party-change-client"');
+    for (const body of [manager, reader, change]) {
+      expect(body).not.toContain(client.clientSecret);
+    }
   }, 60_000);
 
   it("shows an approver everyone's sign-ins between their own and the tools, and a person without gateway:approve only their own (decision 0067, M3, scenario 26)", async () => {

@@ -1,14 +1,17 @@
+import { CircleAlert } from 'lucide-react';
 import type { inferRouterOutputs } from '@trpc/server';
 import type { ReactNode } from 'react';
 
 import type { GatewayRouter } from '../../../../src/adapters/trpc/router.js';
+import { signInProviderOf } from '../../forms/sign-in-provider';
 import { Outcome } from '../../forms/ui/outcome';
-import { CARD } from '../../forms/ui/look';
+import { BUTTONS, CARD, COMPACT_CARD, TOUCH_ACTION } from '../../forms/ui/look';
 import type { Tone } from '../../outside-parties/party-kinds';
 import { StatusBadge } from '@aeolus-fleet/ui';
 import { toneIcon } from '../../../lib/tone-icons';
 import { Tag } from '../../outside-parties/ui/tag';
 import { dayAndTimeOf, whenWordsOf, type SignInOutcome, type SignInOutcomeKind } from '../own-sign-in';
+import type { SignInClientView } from './change-sign-in-client-form';
 import { Fact } from './fact';
 import { RemoveSignInForm, SignInForm } from './own-sign-in-forms';
 
@@ -66,6 +69,30 @@ function Said({ outcome, party }: { outcome: SignInOutcome; party: string }) {
   );
 }
 
+function providerRefusalOf(outcome: SignInOutcome | null, { issuer, party }: { issuer: string | undefined; party: string }) {
+  if (issuer === undefined) {
+    return null;
+  }
+  const provider = signInProviderOf(issuer);
+  if (outcome?.kind === 'failed' && outcome.serverError === 'invalid_client') {
+    return {
+      title: `${provider.name} refused the sign-in: invalid_client`,
+      detail: `${provider.name} did not accept the client id or secret. Someone with fleet:manage can check them in ${provider.clientPlace} and change the client here. Then sign in again.`,
+      canChange: true,
+    };
+  }
+  if (outcome?.kind === 'cancelled' && outcome.serverError === 'access_denied') {
+    return {
+      title: `You did not allow ${party} at ${provider.name}`,
+      detail: provider.testingWarning === null
+        ? `${provider.name} answered access_denied. Sign in again if you want to grant access.`
+        : 'Google answered access_denied. You may have pressed Cancel, or the client may be in Testing and your account is outside its list of test users. Sign in again, or ask the server’s owner to add you as a test user.',
+      canChange: false,
+    };
+  }
+  return null;
+}
+
 function accountOf({ outsideAccount }: { outsideAccount: { subject: string | null; name: string | null } }): ReactNode {
   return outsideAccount.name ?? outsideAccount.subject ?? <span className="text-muted-foreground">Not known</span>;
 }
@@ -97,7 +124,10 @@ function OwnBody({ own, fleetId, party, now }: { own: OwnSignIn; fleetId: string
       return (
         <>
           <p>
-            {party} refused to refresh it on {dayAndTimeOf(own.lost.at)}: <span className="font-mono text-code">{own.lost.why}</span>. Your ships&apos; calls to {party} are refused.
+            {own.lost.why === 'client_changed'
+              ? <>The OAuth client id changed on {dayAndTimeOf(own.lost.at)}.</>
+              : <>{party} refused to refresh it on {dayAndTimeOf(own.lost.at)}: <span className="font-mono text-code">{own.lost.why}</span>.</>}
+            {' '}Your ships&apos; calls to {party} are refused.
           </p>
           <dl className="grid gap-3">
             <Fact label="Account">{accountOf(own)}</Fact>
@@ -115,7 +145,36 @@ function OwnBody({ own, fleetId, party, now }: { own: OwnSignIn; fleetId: string
  * as an outside account, or lost; how a sign-in went when the browser comes
  * back. Every account of the fleet with a person ship sees it (Q16).
  */
-export function OwnSignInCard({ fleetId, party, read, outcome, now }: { fleetId: string; party: string; read: OwnSignInRead; outcome: SignInOutcome | null; now: Date }) {
+export function OwnSignInCard({ fleetId, party, read, outcome, now, issuer, address, changeClientUrl, client }: { fleetId: string; party: string; read: OwnSignInRead; outcome: SignInOutcome | null; now: Date; issuer?: string; address?: string; changeClientUrl?: string; client?: SignInClientView }) {
+  const refusal = providerRefusalOf(outcome, { issuer, party });
+  if (refusal !== null && read.kind === 'read') {
+    const canChange = refusal.canChange && changeClientUrl !== undefined;
+    return (
+      <section className={`${COMPACT_CARD} grid gap-6`} data-testid="outside-party-sign-in">
+        <div role="alert" className={`grid grid-cols-[auto_1fr] items-start gap-2 rounded-md border p-3 ${NOTE_TONES.attention}`}>
+          <CircleAlert aria-hidden="true" className="mt-1 size-4" />
+          <div className="grid gap-1">
+            <h2 className="font-semibold">{refusal.title}</h2>
+            <p className="text-caption">{refusal.detail}</p>
+          </div>
+        </div>
+        <dl className="grid gap-1 text-caption">
+          {address === undefined ? null : <Fact label="Address" isCompact><span className="break-all font-mono">{address}</span></Fact>}
+          {refusal.canChange && client !== undefined ? (
+            <>
+              <Fact label="OAuth client" isCompact><span className="break-all font-mono">{client.clientId}</span></Fact>
+              <Fact label="Redirect URI" isCompact><span className="break-all font-mono">{client.redirectUri}</span></Fact>
+            </>
+          ) : null}
+          <Fact label="Your sign-in" isCompact>{BADGES[read.own.state].label}</Fact>
+        </dl>
+        <div className="flex flex-wrap gap-2">
+          {canChange ? <a href={changeClientUrl} className={`${BUTTONS.primary} ${TOUCH_ACTION}`}>Change the client</a> : null}
+          <SignInForm fleetId={fleetId} party={party} label="Sign in again" kind={canChange ? 'secondary' : 'primary'} isTouchAction hasExternalIcon={!refusal.canChange} />
+        </div>
+      </section>
+    );
+  }
   const badge = read.kind === 'read' ? BADGES[read.own.state] : null;
   return (
     <section className={`${CARD} grid gap-3`} data-testid="outside-party-sign-in">

@@ -14,6 +14,7 @@ export interface SignInProvider {
   /** Where the person finds the client they created. */
   clientPlace: string;
   clientIdPlaceholder: string;
+  testingWarning: string | null;
 }
 
 export function signInProviderOf(issuer: string): SignInProvider {
@@ -25,7 +26,8 @@ export function signInProviderOf(issuer: string): SignInProvider {
       createStep: 'In Google Cloud, create an OAuth client of type Web application and add this exact URL as an authorized redirect URI:',
       clientPlace: 'Google Cloud',
       clientIdPlaceholder: 'xxxxxxxxxx.apps.googleusercontent.com',
+      testingWarning: 'A Google client in Testing ends each sign-in after 7 days, and only its test users can sign in. Publish it in Google Cloud for lasting sign-ins.',
     };
   }
-  return { name: host, host, createStep: 'At the service, create an OAuth client and add this exact URL as its redirect URI:', clientPlace: 'the service', clientIdPlaceholder: '' };
+  return { name: host, host, createStep: 'At the service, create an OAuth client and add this exact URL as its redirect URI:', clientPlace: 'the service', clientIdPlaceholder: '', testingWarning: null };
 }

@@ -33,6 +33,9 @@ export function createListingConnectionOf(deps: { grants: Pick<PartyGrants, 'usa
     if (server.credential.kind !== 'personSignIn') {
       return { url: server.url, credential: server.credential, party: { fleetId: server.fleetId, name: server.name } };
     }
+    if (server.credential.client.brokenAt !== undefined) {
+      return undefined;
+    }
     const grant = await deps.grants.usable(server.fleetId, { party: server.name, now: deps.clock.now() });
     return grant === undefined ? undefined : { url: server.url, credential: { kind: 'bearer', token: grant.accessToken }, party: { fleetId: server.fleetId, name: server.name } };
   };

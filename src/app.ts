@@ -297,6 +297,9 @@ import { createIsServed } from './core/installation/served.js';
 import { createSetFleetEnabled } from './core/installation/set-fleet-enabled.js';
 import { createAuthenticateOperator } from './core/operator/authenticate-operator.js';
 import { createAddSignInServer } from './core/parties/add-sign-in-server.js';
+import { createChangeSignInClient } from './core/parties/change-sign-in-client.js';
+import { discoverSignIn } from './core/parties/discover-sign-in.js';
+import { checkClientChoice } from './core/parties/sign-in-offer.js';
 import { createChangeSignInScopes } from './core/parties/change-sign-in-scopes.js';
 import { createReadSignIn } from './core/parties/read-sign-in.js';
 import { createApproveClientParty, createApproveParty, type ApproveClientParty, type ApproveParty } from './core/parties/approve-party.js';
@@ -553,7 +556,7 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
   // A call to a server where each person signs in goes out under its asking ship's owner's grant (decision 0067).
   const partyPageUrl = partyPageUrlOf(options.publicUrl ?? DEFAULT_PUBLIC_URL);
   const tellSignInNeeded = createTellSignInNeeded({ notices: signInNotices, connections, parties, sender: door, newNoticeId: randomUUID, pageUrlOf: partyPageUrl });
-  const refreshGrant = createRefreshGrant({ signIns: partySignIns, grants: partyGrants, tellSignInNeeded, clock });
+  const refreshGrant = createRefreshGrant({ signIns: partySignIns, grants: partyGrants, tellSignInNeeded, clock, markClientBroken: (input) => parties.markClientBroken(input) });
   const grantCalls = createGrantCalls({
     callGrantOf: createCallGrantOf({ connections, door, grants: partyGrants }),
     refreshGrant,
@@ -1138,6 +1141,9 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
   const grantKeeper = createGrantWorker({
     round: async () => {
       await keepGrantsAlive();
+      for (const notice of await partyGrants.clientChangeNoticesDue()) {
+        await tellSignInNeeded(notice);
+      }
       await endRetiredPersonsGrants();
     },
     sleep,
@@ -1215,6 +1221,32 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
     addSignInServer: createAddSignInServer({ approveParty, parties, servers: authorizationServers, signIns: partySignIns, servesOutsideParties, drafts: clientSecretDrafts, clock, redirectUri: partySignInRedirectUri, newUrlClientId: urlClientIdOf(issuer) }),
     readSignIn: createReadSignIn({ servers: authorizationServers, servesOutsideParties, drafts: clientSecretDrafts, clock }),
     changeSignInScopes: createChangeSignInScopes({ parties }),
+    changeSignInClient: createChangeSignInClient({
+      find: (fleetId, name) => parties.find(fleetId, name),
+      replace: parties.replaceSignInClient,
+      async check({ url, client }) {
+        const discovered = await discoverSignIn(authorizationServers, url);
+        return discovered.isOk && discovered.value.issuer === client.issuer && checkClientChoice(discovered.value, { ...client, source: 'fixed' }).isOk;
+      },
+      tellSignInNeeded,
+      newRevision: randomUUID,
+      clock,
+    }),
+    async readSignInClient({ fleetId, name, canManage }) {
+      const server = await signInServersOf(parties).find(fleetId, name);
+      const client = server?.client;
+      if (client == null) {
+        return null;
+      }
+      const brokenAt = canManage ? (client.brokenAt ?? null) : null;
+      return {
+        clientId: client.clientId,
+        tokenEndpointAuthMethod: client.tokenEndpointAuthMethod,
+        redirectUri: partySignInRedirectUri,
+        brokenAt,
+        waiting: brokenAt === null ? 0 : await parties.countActiveGrants(fleetId, name),
+      };
+    },
     addClientParty: createAddClientParty({ parties, approveClientParty, clients: oauthClients, secrets: oauthSecrets }),
     addA2aClient,
     addA2aAgent,

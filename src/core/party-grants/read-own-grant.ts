@@ -1,6 +1,6 @@
 import type { Actor } from '../actors/authenticate-actor.js';
 import { ok, type Result } from '../shared/result.js';
-import type { GrantLost, OutsideAccount, PartyGrant } from './party-grant.js';
+import { CLIENT_CHANGED, type GrantLost, type OutsideAccount, type PartyGrant } from './party-grant.js';
 import type { PartyGrants, SignInServers } from './ports.js';
 import { signInPartyOf, type SignInPartyRefusal } from './sign-in-party.js';
 
@@ -34,5 +34,10 @@ export function createReadOwnGrant(deps: { servers: SignInServers; grants: Pick<
 /** A held grant as a page shows it: never a token. */
 export function shownGrantOf(grant: PartyGrant): Exclude<OwnGrant, { state: 'notSignedIn' }> {
   const { outsideAccount, signedInAt, lastUsedAt, lost } = grant;
-  return lost === null ? { state: 'signedIn', outsideAccount, signedInAt, lastUsedAt } : { state: 'lost', outsideAccount, signedInAt, lastUsedAt, lost };
+  if (lost === null) {
+    return { state: 'signedIn', outsideAccount, signedInAt, lastUsedAt };
+  }
+  // Old rows may contain arbitrary provider descriptions with sensitive text.
+  const why = lost.why === CLIENT_CHANGED ? CLIENT_CHANGED : 'invalid_grant';
+  return { state: 'lost', outsideAccount, signedInAt, lastUsedAt, lost: { at: lost.at, why } };
 }
