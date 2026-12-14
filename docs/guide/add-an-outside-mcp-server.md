@@ -88,7 +88,7 @@ The steps are **Address**, **Owner** and **Sign in**. There are no tools to chec
 
 Choose **Automatic registration** (the default), or **Supplied client** when you already have a client dedicated to this server. For a supplied client, register the exact callback URL shown on the page with the service, enter its client id, and choose **Public (no secret)**, **Form secret**, or **Basic**. The latter two require its secret. A supplied client is never dynamically registered or deleted by the gateway, including when addition fails or the party is retired.
 
-The gateway still checks discovery, the issuer and PKCE S256. Adding checks those settings; the subsequent sign-in proves whether the service accepts the client and callback. A refusal never switches to another client method. A URL-shaped client id supplied by you is still a supplied client. Gateway-generated URL client ids are not supported yet ([issue #348](https://github.com/ThomasHendrickx/aeolus-fleet-gateway/issues/348)).
+The gateway still checks discovery, the issuer and PKCE S256. Adding checks those settings; the subsequent sign-in proves whether the service accepts the client and callback. A refusal never switches to another client method. A URL-shaped client id supplied by you is still a supplied client. For a service that takes a URL as its client id, such as Home Assistant, choose **Gateway URL**: the gateway makes a distinct URL for the server when you add it, with no secret and nothing to register. That URL answers client metadata JSON to a service that asks for JSON, and otherwise a small page with the client's name and its callback as `rel=redirect_uri`, so it fits services that read either.
 
 ## Who may call it
 
