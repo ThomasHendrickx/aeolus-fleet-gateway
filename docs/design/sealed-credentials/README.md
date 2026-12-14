@@ -2,7 +2,7 @@
 
 Design for [gateway issue #469](https://github.com/ThomasHendrickx/aeolus-fleet-gateway/issues/469).
 
-## 1. Purpose (for Thomas to agree)
+## 1. Purpose (agreed by Thomas)
 
 A person who connects an outside service should be able to trust that a copy of the gateway database, including a backup, replica or support dump, cannot be used on its own to access that service.
 
@@ -31,3 +31,57 @@ The gateway seals every outside credential it keeps with a gateway key. It opens
 The [gateway schema](../../../src/adapters/prisma/schema.prisma) defines these records. The gateway already seals short-lived OAuth state with its PKCE verifier in [the sign-in flow](../oauth-fixed-clients/README.md#3-todays-oauth-flow-in-the-gateway). Core crew tokens and fleet account grants authenticate to Aeolus and sit outside the outside-service credential boundary.
 
 The party store reads the credential with the party. Grant queries also inspect client metadata such as `brokenAt` inside that JSON. An inbound bearer credential is stored as a hash in `Party.bearerHash`; the gateway can verify it without recovering the bearer.
+
+## 4. Questions for Thomas
+
+Each pick is a proposal until Thomas answers the card.
+
+### Q1. Where does the gateway get its key?
+
+A database copy must be useless on its own. The running gateway needs a key to use the connections it holds.
+
+1. **One key in the gateway's deployment secret store.** The operator supplies the same dedicated key to the gateway and its workers. The database never holds the key.
+2. **A managed key service.** The gateway asks a separate key service to unlock its credentials.
+3. **None of these.** State the outcome you want instead.
+
+**Pick 1.** A dedicated deployment secret meets the database-copy goal with one operational dependency the operator already manages.
+
+### Q2. How is the gateway key replaced?
+
+Changing the key must let existing connections keep working. A replacement can be planned during a short maintenance window.
+
+1. **Replace the key during maintenance.** Pause gateway writers, reseal all credentials in one operation, and resume with the new key. Keep the old key separately for backups made under it until those backups expire.
+2. **Replace the key while running.** Accept both keys during the change and reseal stored credentials in the background.
+3. **None of these.** State the outcome you want instead.
+
+**Pick 1.** One maintenance window avoids a permanent two-key read path for one user. Replacing the gateway key alone cannot undo a credential leak.
+
+### Q3. Which parts of each connection record are sealed?
+
+The gateway needs some connection details to list a service or tell someone to sign in again. Anyone who copies the database must still lack the secrets needed to use it.
+
+1. **Seal every secret field.** Seal every usable credential across the storage map, including setup drafts and credentials used for refresh, revocation and cleanup. Keep public identifiers and status readable.
+2. **Seal whole credential records.** Open the record to read its public details as well as its secrets.
+3. **None of these.** State the outcome you want instead.
+
+**Pick 1.** Status and connection lists can work without opening credentials, and every usable secret follows the same rule.
+
+### Q4. How do existing plaintext rows move to sealed storage?
+
+The existing connections need to work after the upgrade. Copies taken before sealing still have the old plaintext.
+
+1. **Seal existing rows in one maintenance cutover.** Pause writers, convert all existing secrets before starting the updated gateway, and resume only once conversion succeeds. Track existing plaintext backups separately until they are retired.
+2. **Reconnect after the upgrade.** Remove stored plaintext and ask the person to set up each connection and sign in again.
+3. **None of these.** State the outcome you want instead.
+
+**Pick 1.** A one-time conversion preserves the current connections and leaves one storage format.
+
+### Q5. What happens when the key is missing or cannot open a credential?
+
+A missing or wrong key can stop a call or refresh. That failure should not look like the outside service revoked someone's sign-in.
+
+1. **Refuse only operations that need the key.** Show that the gateway key needs attention. Preserve stored credentials and grants. Connection status stays readable, and restoring the correct key lets operations work again.
+2. **Hold the gateway offline.** Keep every gateway operation unavailable until the correct key returns.
+3. **None of these.** State the outcome you want instead.
+
+**Pick 1.** People can see what needs attention without losing a grant or permitting an unsealed write.
