@@ -128,6 +128,7 @@ model Call {
   reply      Json?
 
   @@index([fleetId])
+  @@index([fleetId, party, state, deliveryId])
   @@map("calls")
 }
 

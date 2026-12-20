@@ -101,6 +101,38 @@ describe("the gateway's calls in Postgres", () => {
     await expect(calls.find('dlv_01m3tbfspe96yf1rnr4ank9d09')).resolves.toBeUndefined();
   });
 
+  it('recovers a partial media upload plan and replaces it with the final reply', async () => {
+    const calls = createPrismaCalls(prisma);
+    const call = { deliveryId: 'dlv_01m3tbfspe96yf1rnr4ank9d03', fleetId: FLEET, party: 'crm', state: 'answered' } as const;
+    const first = 'med_01m3tbfspe96yf1rnr4ank9m01';
+    const second = 'med_01m3tbfspe96yf1rnr4ank9m02';
+    const pending = { ...REPLY, payload: '', uploadPlan: {
+      result: { content: [null, null], isError: false },
+      attachments: [
+        { index: 0, name: 'first.png', contentType: 'image/png', data: '', encoding: 'base64', mediaId: first },
+        { index: 1, name: 'second.png', contentType: 'image/png', data: 'YQ==', encoding: 'base64' },
+      ],
+    } } as const;
+    await calls.save({ ...call, reply: pending });
+    await expect(createPrismaCalls(prisma).find(call.deliveryId)).resolves.toEqual({ ...call, reply: pending });
+
+    const final = { ...REPLY, media: [first, second] } as const;
+    await calls.save({ ...call, reply: final });
+    await expect(createPrismaCalls(prisma).find(call.deliveryId)).resolves.toEqual({ ...call, reply: final });
+  });
+
+  it('finds pending handled reports only for the current fleet and party', async () => {
+    const calls = createPrismaCalls(prisma);
+    const call = { deliveryId: 'dlv_01m3tbfspe96yf1rnr4ank9d04', fleetId: FLEET, party: 'crm', state: 'sent', reply: REPLY } as const;
+    await calls.save(call);
+    await calls.save({ ...call, deliveryId: 'dlv_01m3tbfspe96yf1rnr4ank9d05', fleetId: OTHER_FLEET });
+    await calls.save({ ...call, deliveryId: 'dlv_01m3tbfspe96yf1rnr4ank9d06', party: 'erp' });
+
+    const scope = { fleetId: FLEET, party: 'crm', limit: 1, excluding: [] };
+    await expect(createPrismaCalls(prisma).sent(scope)).resolves.toEqual([call]);
+    await expect(createPrismaCalls(prisma).sent({ ...scope, excluding: [call.deliveryId] })).resolves.toEqual([]);
+  });
+
   it('forgets a fleet with its calls (decision 0021)', async () => {
     const calls = createPrismaCalls(prisma);
     await calls.save({ deliveryId: 'dlv_01m3tbfspe96yf1rnr4ank9d02', fleetId: OTHER_FLEET, party: 'crm', state: 'mayHaveRun', reply: null });

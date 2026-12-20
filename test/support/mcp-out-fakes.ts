@@ -1,6 +1,8 @@
+import { idSchema, type MediaId } from '@aeolus-fleet/common';
 import type { DeliveryId, FleetId, ShipId } from '@aeolus-fleet/common';
 
 import type { FleetRefusal } from '../../src/core/connection/ports.js';
+import type { ResultAttachment } from '../../src/core/mcp-out/result-media.js';
 import type { Call, CallStore, ProxyShipCrew, PushedDelivery, Reply } from '../../src/core/mcp-out/hand-call.js';
 import type { McpServerConnection, McpServers, OutsideTool, ToolCall, ToolCallOutcome } from '../../src/core/mcp-out/ports.js';
 import type { StatementDoor, ToolMarks } from '../../src/core/mcp-out/state-party.js';
@@ -99,20 +101,26 @@ export function fakeProxyShipCrew() {
     handedRefusal: FleetRefusal | undefined;
     notHandledRefusal: FleetRefusal | undefined;
     isSendAnswering: boolean;
+    sendRefusal?: FleetRefusal;
     receiveRefusal: FleetRefusal | undefined;
     /** Whether each acknowledgement is lost: the fleet does not answer it, and hands its delivery again. */
     isAckLost: boolean;
+    isHandledLost?: boolean;
     waiting: PushedDelivery[];
+    isPutResponseLost?: (idempotencyKey: string) => boolean;
+    putRefusal?: (idempotencyKey: string) => FleetRefusal | undefined;
   } = { handedState: 'handed', handedRefusal: undefined, notHandledRefusal: undefined, isSendAnswering: true, receiveRefusal: undefined, isAckLost: false, waiting: [] };
   const received: number[] = [];
+  const media = new Map<string, ResultAttachment & { mediaId: MediaId }>();
   const log: CrewCall[] = [];
   const crewTokens: string[] = [];
   const done = (crewToken: string, call: CrewCall) => {
     crewTokens.push(crewToken);
     log.push(call);
   };
-  const crew: ProxyShipCrew & { state: typeof state; log: CrewCall[]; crewTokens: string[]; received: number[]; sent: () => Reply[] } = {
+  const crew: ProxyShipCrew & { state: typeof state; log: CrewCall[]; crewTokens: string[]; received: number[]; sent: () => Reply[]; media: ReadonlyMap<string, ResultAttachment & { mediaId: MediaId }> } = {
     state,
+    media,
     log,
     crewTokens,
     received,
@@ -129,7 +137,19 @@ export function fakeProxyShipCrew() {
       done(crewToken, ['handed', handOver]);
       return Promise.resolve(ok(state.handedState));
     },
+    putMedia: (_crewToken, { idempotencyKey, ...attachment }) => {
+      const refusal = state.putRefusal?.(idempotencyKey);
+      if (refusal) {
+        return Promise.resolve(err(refusal));
+      }
+      const mediaId = media.get(idempotencyKey)?.mediaId ?? idSchema('media').parse(`med_${String(media.size + 1).padStart(26, '0')}`);
+      media.set(idempotencyKey, { ...attachment, mediaId });
+      return Promise.resolve(state.isPutResponseLost?.(idempotencyKey) ? err({ code: 'UNAVAILABLE', message: 'No put response' }) : ok(mediaId));
+    },
     reply: (crewToken, reply) => {
+      if (state.sendRefusal) {
+        return Promise.resolve(err(state.sendRefusal));
+      }
       if (!state.isSendAnswering) {
         return Promise.resolve(err({ code: 'UNAVAILABLE', message: 'The fleet did not answer' }));
       }
@@ -146,6 +166,9 @@ export function fakeProxyShipCrew() {
       return Promise.resolve(ok(undefined));
     },
     handled: (crewToken, deliveryId) => {
+      if (state.isHandledLost) {
+        return Promise.resolve(err({ code: 'UNAVAILABLE', message: 'No handled response' }));
+      }
       done(crewToken, ['handled', deliveryId]);
       return Promise.resolve(ok(undefined));
     },
@@ -163,6 +186,7 @@ export function memoryCalls(): CallStore & { held: Map<DeliveryId, Call> } {
   return {
     held,
     find: (deliveryId) => Promise.resolve(held.get(deliveryId)),
+    sent: ({ fleetId, party, limit, excluding }) => Promise.resolve([...held.values()].filter((call) => call.state === 'sent' && call.fleetId === fleetId && call.party === party && !excluding.includes(call.deliveryId)).slice(0, limit)),
     save: (call) => {
       held.set(call.deliveryId, call);
       return Promise.resolve();

@@ -848,3 +848,35 @@ describe('person meeting controls', () => {
     expect(sent()).toEqual([{ url: '/api/v1/ship/meetings', authorization: 'Bearer person-crew', accountToken: undefined, body: { cursor, limit: 20 } }]);
   });
 });
+
+describe('tool result media sent as a proxy ship', () => {
+  it('puts file bytes and names the returned IDs in reply order', async () => {
+    const first = 'med_01m3tbfspe96yf1rnr4ank0001';
+    const second = 'med_01m3tbfspe96yf1rnr4ank0002';
+    const requestId = 'msg_01m3tbfspe96yf1rnr4ank0001';
+    const replyId = 'msg_01m3tbfspe96yf1rnr4ank0002';
+    const idempotencyKey = `mcp-result:${requestId}`;
+    const contentType = 'application/vnd.aeolus.mcp-result+json; name=read_files';
+    const door = createRestFleetDoor(base);
+    answers['/api/v1/ship/putMedia'] = { status: 200, body: { mediaId: first } };
+    answers['/api/v1/ship/send'] = { status: 200, body: { messageId: replyId } };
+
+    await expect(door.putMedia(CALL.crewToken, { index: 0, name: 'café.txt', contentType: 'text/plain', data: 'w6k=', encoding: 'base64', idempotencyKey: `${idempotencyKey}:media:0` })).resolves.toEqual({ isOk: true, value: first });
+    await expect(door.reply(CALL.crewToken, { to: PERSON_SHIP, inReplyTo: requestId, contentType, payload: '{}', idempotencyKey, media: [first, second] })).resolves.toEqual({ isOk: true, value: undefined });
+
+    const [put, reply] = received;
+    expect(put).toMatchObject({
+      url: '/api/v1/ship/putMedia',
+      headers: {
+        authorization: `Bearer ${CALL.crewToken}`,
+        'content-type': 'text/plain',
+        'content-length': '2',
+        'aeolus-media-name': 'caf%C3%A9.txt',
+        'idempotency-key': `${idempotencyKey}:media:0`,
+      },
+      body: 'é',
+    });
+    expect(reply?.url).toBe('/api/v1/ship/send');
+    expect(parsed(reply?.body ?? '')).toEqual({ selector: { kind: 'ship', shipId: PERSON_SHIP }, inReplyTo: requestId, contentType, payload: '{}', idempotencyKey, media: [first, second] });
+  });
+});

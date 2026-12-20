@@ -348,7 +348,7 @@ describe('a message that is no call the server can take', () => {
     const [reply] = crew.sent();
     expect(reply?.media).toHaveLength(4);
     expect(reply?.inReplyTo).toBe(delivery.messageId);
-    expect(JSON.parse(reply?.payload ?? '')).toEqual({ content: [
+    expect(parsed(reply?.payload ?? '')).toEqual({ content: [
       { type: 'text', text: 'prefix data:image/png;base64,YQ==' },
       { type: 'resource_link', uri: `aeolus-media:${reply?.media?.[0]}`, mimeType: 'image/png', name: 'part-2' },
       { type: 'resource_link', uri: `aeolus-media:${reply?.media?.[1]}`, mimeType: 'audio/wav', name: 'part-3' },
@@ -358,13 +358,144 @@ describe('a message that is no call the server can take', () => {
     ], structuredContent: { count: 4 }, isError: false });
   });
 
-  it('spills a file-free result too large for a message', async () => {
-    servers.state.outcome = { kind: 'answered', result: { content: [{ type: 'text', text: 'x'.repeat(270_000) }], isError: false } };
+  it.each([
+    { label: 'invalid base64', content: [{ type: 'image', data: 'YR==', mimeType: 'image/png' }], message: 'invalid base64' },
+    { label: 'eleven files', content: Array.from({ length: 11 }, () => ({ type: 'text', text: 'data:image/png;base64,YQ==' })), message: '11 files, over the 10 file limit' },
+    { label: 'a file over 25 MB', content: [{ type: 'audio', data: 'YWFh'.repeat(8_738_134), mimeType: 'audio/wav' }], message: '26214402 decoded bytes, over the 26214400 byte media limit' },
+    { label: 'a mixed reply over 256 KB', content: [{ type: 'text', text: 'x'.repeat(262_144) }, { type: 'image', data: 'YQ==', mimeType: 'image/png' }], message: 'over the 262144 byte message limit' },
+    { label: 'a JSON spill over 25 MB', content: [{ type: 'text', text: 'x'.repeat(26_214_400) }], message: '26214455 bytes as JSON, over the 26214400 byte media limit' },
+  ])('sends a compact error for $label before uploading', async ({ content, message }) => {
+    servers.state.outcome = { kind: 'answered', result: { content, isError: false } };
+    crew.state.putRefusal = () => ({ code: 'UNAVAILABLE', message: 'Unexpected put' });
 
     await expect(handCall({ party: CRM, delivery: aPushedDelivery() })).resolves.toEqual({ kind: 'handled' });
-    expect(crew.sent().map((sent) => parsed(sent.payload))).toEqual([
-      { content: [{ type: 'resource_link', uri: expect.stringMatching(/^aeolus-media:med_/), mimeType: 'application/json', name: 'result.json' }], isError: false },
+
+    expect(crew.sent()[0]?.payload).toContain(message);
+    expect(crew.sent()[0]?.media).toBeUndefined();
+  });
+
+  it('keeps a file-free result at exactly 256 KB inline byte for byte', async () => {
+    const result = { content: [{ type: 'text', text: 'x'.repeat(262_089) }], isError: false };
+    servers.state.outcome = { kind: 'answered', result };
+
+    await expect(handCall({ party: CRM, delivery: aPushedDelivery() })).resolves.toEqual({ kind: 'handled' });
+
+    expect(crew.sent()[0]?.payload).toBe(JSON.stringify(result));
+    expect(crew.media.size).toBe(0);
+  });
+
+  it('attaches exactly ten files including a file of exactly 25 MB', async () => {
+    const content = Array.from({ length: 10 }, (_unused, index) => ({
+      type: 'image', mimeType: 'image/png', data: index === 0 ? `${'YWFh'.repeat(8_738_133)}YQ==` : 'YQ==',
+    }));
+    servers.state.outcome = { kind: 'answered', result: { content, isError: false } };
+
+    await expect(handCall({ party: CRM, delivery: aPushedDelivery() })).resolves.toEqual({ kind: 'handled' });
+
+    expect(crew.sent()[0]?.media).toHaveLength(10);
+  });
+
+  it('keeps a refused reply unsent and leaves the delivery unacknowledged', async () => {
+    const delivery = aPushedDelivery();
+    servers.state.outcome = { kind: 'answered', result: { content: [{ type: 'image', data: 'YQ==', mimeType: 'image/png' }], isError: false } };
+    crew.state.sendRefusal = { code: 'FORBIDDEN', message: 'Cannot send to this ship' };
+
+    await expect(handCall({ party: CRM, delivery })).resolves.toEqual({ kind: 'again' });
+
+    const call = await calls.find(delivery.deliveryId);
+    expect(call?.state).toBe('answered');
+    expect(call?.reply?.media).toHaveLength(1);
+    expect(crew.log.map(([step]) => step)).toEqual(['handed']);
+  });
+
+  it('resumes a saved upload plan and replays its final reply after a lost send response', async () => {
+    const delivery = aPushedDelivery();
+    const input = { party: CRM, delivery };
+    servers.state.outcome = { kind: 'answered', result: { content: [
+      { type: 'image', mimeType: 'image/png', data: 'YQ==' },
+      { type: 'audio', mimeType: 'audio/wav', data: 'Yg==' },
+    ], isError: false } };
+    crew.state.isPutResponseLost = (key) => key.endsWith(':1');
+
+    await expect(handCall(input)).resolves.toEqual({ kind: 'again' });
+    expect((await calls.find(delivery.deliveryId))?.reply?.uploadPlan?.attachments).toMatchObject([
+      { data: '', mediaId: 'med_00000000000000000000000001' },
+      { data: 'Yg==' },
     ]);
+
+    const stored = [...crew.media.entries()];
+    expect(stored.map(([key]) => key)).toEqual([`mcp-result:${delivery.messageId}:media:0`, `mcp-result:${delivery.messageId}:media:1`]);
+    crew.state.isPutResponseLost = undefined;
+    crew.state.putRefusal = (key) => key.endsWith(':0') ? { code: 'UNAVAILABLE', message: 'Repeated put' } : undefined;
+    crew.state.isSendAnswering = false;
+    await expect(handCall(input)).resolves.toEqual({ kind: 'again' });
+    expect([...crew.media.entries()]).toEqual(stored);
+    const final = (await calls.find(delivery.deliveryId))?.reply;
+    expect(final?.uploadPlan).toBeUndefined();
+    expect(final?.media).toHaveLength(2);
+    expect(crew.log.map(([step]) => step)).toEqual(['handed']);
+
+    crew.state.putRefusal = () => ({ code: 'UNAVAILABLE', message: 'Repeated put' });
+    crew.state.isSendAnswering = true;
+    await expect(handCall(input)).resolves.toEqual({ kind: 'handled' });
+    expect(crew.sent()).toEqual([final]);
+    expect(servers.called).toHaveLength(1);
+  });
+
+  it.each(['MEDIA_STORE_UNAVAILABLE', 'KEY_UNAVAILABLE'])('keeps the answer when put temporarily returns %s', async (code) => {
+    const input = { party: CRM, delivery: aPushedDelivery() };
+    servers.state.outcome = { kind: 'answered', result: { content: [{ type: 'image', data: 'YQ==', mimeType: 'image/png' }], isError: false } };
+    crew.state.putRefusal = () => ({ code, message: 'Unavailable for now' });
+
+    await expect(handCall(input)).resolves.toEqual({ kind: 'again' });
+    expect(crew.sent()).toEqual([]);
+
+    crew.state.putRefusal = undefined;
+    await expect(handCall(input)).resolves.toEqual({ kind: 'handled' });
+    expect(crew.sent()[0]?.media).toHaveLength(1);
+    expect(servers.called).toHaveLength(1);
+  });
+
+  it('resumes handled reporting for a reply whose delivery is already acknowledged', async () => {
+    const delivery = aPushedDelivery();
+    crew.state.isHandledLost = true;
+    servers.state.outcome = { kind: 'answered', result: { content: [{ type: 'image', mimeType: 'image/png', data: 'YQ==' }], isError: false } };
+    await expect(handCall({ party: CRM, delivery })).resolves.toEqual({ kind: 'again' });
+    expect((await calls.find(delivery.deliveryId))?.state).toBe('sent');
+    expect(crew.log.map(([step]) => step)).toEqual(['handed', 'send', 'ack']);
+
+    crew.state.isHandledLost = false;
+    const [report] = await handCall.resumeReports(CRM, { limit: 1, excluding: [] });
+    await expect(report?.hand()).resolves.toEqual({ kind: 'handled' });
+
+    expect(crew.sent()).toHaveLength(1);
+    expect(servers.called).toHaveLength(1);
+    expect((await calls.find(delivery.deliveryId))?.state).toBe('done');
+  });
+
+  it('sends one error reply without media when the fleet refuses a later upload', async () => {
+    servers.state.outcome = { kind: 'answered', result: { content: [
+      { type: 'image', mimeType: 'image/png', data: 'YQ==' },
+      { type: 'audio', mimeType: 'audio/wav', data: 'Yg==' },
+    ], isError: false } };
+    crew.state.putRefusal = (key) => key.endsWith(':1') ? { code: 'PAYLOAD_TOO_LARGE', message: 'Fleet media storage limit reached' } : undefined;
+
+    await expect(handCall({ party: CRM, delivery: aPushedDelivery() })).resolves.toEqual({ kind: 'handled' });
+
+    expect(crew.sent()).toHaveLength(1);
+    expect(crew.sent()[0]?.media).toBeUndefined();
+    expect(parsed(crew.sent()[0]?.payload ?? '')).toEqual({ content: [{ type: 'text', text: 'Could not store tool result media: Fleet media storage limit reached' }], isError: true });
+  });
+
+  it('spills a file-free result too large for a message', async () => {
+    const result = { content: [{ type: 'text', text: 'x'.repeat(270_000) }], structuredContent: { count: 1 }, isError: true };
+    servers.state.outcome = { kind: 'answered', result };
+
+    await expect(handCall({ party: CRM, delivery: aPushedDelivery() })).resolves.toEqual({ kind: 'handled' });
+    const [reply] = crew.sent();
+    expect(reply?.media).toHaveLength(1);
+    expect([...crew.media.values()]).toMatchObject([{ data: JSON.stringify(result), encoding: 'utf8' }]);
+    expect(parsed(reply?.payload ?? '')).toEqual({ content: [{ type: 'resource_link', uri: `aeolus-media:${reply?.media?.[0]}`, mimeType: 'application/json', name: 'result.json' }], isError: true });
   });
 });
 
