@@ -1,0 +1,40 @@
+import type { FleetId, ShipId } from '@aeolus-fleet/common';
+
+export interface CalendarSubscriptionKey {
+  readonly fleetId: FleetId;
+  readonly subscriberShipId: ShipId;
+  readonly party: string;
+  readonly calendarId: string;
+}
+
+export interface CalendarSubscriptionId {
+  readonly fleetId: FleetId;
+  readonly id: string;
+}
+
+export interface CalendarGrantBinding {
+  readonly personShipId: ShipId;
+  readonly proxyShipId: ShipId;
+  readonly signedInAt: Date;
+}
+
+export interface CalendarSubscription extends CalendarSubscriptionKey, CalendarSubscriptionId {
+  readonly binding: CalendarGrantBinding;
+  readonly syncToken: string | null;
+  readonly nextCheckAt: Date;
+  readonly missedAt: Date | null;
+  readonly refusal: string | null;
+}
+
+export interface PendingCalendarSend {
+  readonly idempotencyKey: string;
+  readonly eventId: string;
+  readonly kind: 'created' | 'updated' | 'cancelled';
+}
+
+export interface CalendarSubscriptions {
+  add(input: CalendarSubscriptionKey & CalendarSubscriptionId & { binding: CalendarGrantBinding; nextCheckAt: Date }): Promise<void>;
+  find(key: CalendarSubscriptionKey): Promise<CalendarSubscription | undefined>;
+  pending(id: CalendarSubscriptionId): Promise<readonly PendingCalendarSend[]>;
+  advance(id: CalendarSubscriptionId, change: { from: string | null; to: string; pending: readonly PendingCalendarSend[]; at: Date }): Promise<boolean>;
+}

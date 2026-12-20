@@ -837,3 +837,44 @@ model ClientSecretDraft {
   @@index([expiresAt])
   @@map("client_secret_drafts")
 }
+
+model CalendarSubscription {
+  fleetId          String   @map("fleet_id")
+  id               String   @db.Uuid
+  subscriberShipId String   @map("subscriber_ship_id")
+  party            String
+  calendarId       String   @map("calendar_id")
+  personShipId     String   @map("person_ship_id")
+  proxyShipId      String   @map("proxy_ship_id")
+  signedInAt       DateTime @map("signed_in_at") @db.Timestamptz(3)
+  syncToken        String?  @map("sync_token")
+  nextCheckAt      DateTime @map("next_check_at") @db.Timestamptz(3)
+  missedAt        DateTime? @map("missed_at") @db.Timestamptz(3)
+  refusal         String?
+  pending         CalendarPendingSend[]
+
+  @@id([fleetId, id])
+  @@unique([fleetId, subscriberShipId, party, calendarId])
+  @@index([fleetId, nextCheckAt])
+  @@map("calendar_subscriptions")
+}
+
+enum CalendarChangeKind {
+  created
+  updated
+  cancelled
+
+  @@map("calendar_change_kind")
+}
+
+model CalendarPendingSend {
+  fleetId         String             @map("fleet_id")
+  subscriptionId  String             @map("subscription_id") @db.Uuid
+  idempotencyKey  String             @map("idempotency_key")
+  eventId         String             @map("event_id")
+  kind            CalendarChangeKind
+  subscription    CalendarSubscription @relation(fields: [fleetId, subscriptionId], references: [fleetId, id], onDelete: Cascade)
+
+  @@id([fleetId, subscriptionId, idempotencyKey])
+  @@map("calendar_pending_sends")
+}
