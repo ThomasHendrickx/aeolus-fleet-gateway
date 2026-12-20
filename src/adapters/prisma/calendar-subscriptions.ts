@@ -8,9 +8,9 @@ export function createPrismaCalendarSubscriptions(db: PrismaClient): CalendarSub
     add: async ({ binding, ...subscription }) => {
       await db.calendarSubscription.create({ data: { ...subscription, ...binding } });
     },
-    find: async (key) => {
+    find: async ({ fleetId: fleet, subscriberShipId: subscriber, party, calendarId }) => {
       const row = await db.calendarSubscription.findUnique({
-        where: { fleetId_subscriberShipId_party_calendarId: key },
+        where: { fleetId_subscriberShipId_party_calendarId: { fleetId: fleet, subscriberShipId: subscriber, party, calendarId } },
       });
       if (row === null) return undefined;
       const { fleetId, subscriberShipId, personShipId, proxyShipId, signedInAt, ...subscription } = row;
@@ -24,9 +24,18 @@ export function createPrismaCalendarSubscriptions(db: PrismaClient): CalendarSub
       select: { idempotencyKey: true, eventId: true, kind: true },
       orderBy: { idempotencyKey: 'asc' },
     }),
+    accept: async ({ fleetId, id }, idempotencyKey) => {
+      await db.calendarPendingSend.deleteMany({ where: { fleetId, subscriptionId: id, idempotencyKey } });
+    },
+    refuse: async ({ fleetId, id }, refusal) => {
+      await db.$transaction([
+        db.calendarSubscription.updateMany({ where: { fleetId, id }, data: { refusal } }),
+        db.calendarPendingSend.deleteMany({ where: { fleetId, subscriptionId: id } }),
+      ]);
+    },
     advance: ({ fleetId, id }, change) => db.$transaction(async (tx) => {
       const updated = await tx.calendarSubscription.updateMany({
-        where: { fleetId, id, syncToken: change.from },
+        where: { fleetId, id, syncToken: change.from, refusal: null },
         data: { syncToken: change.to, nextCheckAt: change.at },
       });
       if (updated.count === 0) return false;

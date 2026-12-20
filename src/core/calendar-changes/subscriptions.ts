@@ -36,5 +36,7 @@ export interface CalendarSubscriptions {
   add(input: CalendarSubscriptionKey & CalendarSubscriptionId & { binding: CalendarGrantBinding; nextCheckAt: Date }): Promise<void>;
   find(key: CalendarSubscriptionKey): Promise<CalendarSubscription | undefined>;
   pending(id: CalendarSubscriptionId): Promise<readonly PendingCalendarSend[]>;
+  accept(id: CalendarSubscriptionId, idempotencyKey: string): Promise<void>;
+  refuse(id: CalendarSubscriptionId, reason: string): Promise<void>;
   advance(id: CalendarSubscriptionId, change: { from: string | null; to: string; pending: readonly PendingCalendarSend[]; at: Date }): Promise<boolean>;
 }
