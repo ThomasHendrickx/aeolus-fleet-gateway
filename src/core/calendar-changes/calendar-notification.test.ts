@@ -34,3 +34,16 @@ it('answers only after reconciliation returns the fleet send result', async () =
     fleetId: FLEET_ID, channelId: binding.id, verification: binding.verificationHash, resourceId: binding.resourceId,
   })).resolves.toBe('unavailable');
 });
+
+it('waits for the provider resource on a verified early watch callback', async () => {
+  const notify = createCalendarNotification({
+    clock: { now: () => at },
+    channels: { find: () => Promise.resolve({ ...binding, resourceId: null }) },
+    verifies: (received, expected) => received === expected,
+    reconcile: () => Promise.reject(new Error('Cannot process an unbound channel')),
+  });
+
+  await expect(notify({
+    fleetId: FLEET_ID, channelId: binding.id, verification: binding.verificationHash, resourceId: binding.resourceId,
+  })).resolves.toBe('unavailable');
+});
