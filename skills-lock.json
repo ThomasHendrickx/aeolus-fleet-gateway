@@ -85,6 +85,13 @@
       "skillPath": "skills/repository/SKILL.md",
       "computedHash": "9c974122c70f98a8b1a799e376f86d77d3e3914bf34648abf98a95498634e7eb"
     },
+    "screen-design": {
+      "source": "ThomasHendrickx/skills",
+      "ref": "v3.27.0",
+      "sourceType": "github",
+      "skillPath": "skills/screen-design/SKILL.md",
+      "computedHash": "3c83e6c97ab6db99d2243bc62d77d4d2bd265d4f8ea655ef16cf8e46a37e1d04"
+    },
     "software-development": {
       "source": "ThomasHendrickx/skills",
       "ref": "v3.16.0",
