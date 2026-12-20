@@ -13,22 +13,45 @@ const party = anAttioParty({
 });
 const grant = aPartyGrant({ party: 'calendar', accessTokenEndsAt: null });
 
-it('refuses authority after the subscriber loses send reach to the party', async () => {
+async function aSubscription() {
   const connections = memoryConnectionStore();
   await connections.save({ fleetId: FLEET_ID, shipId: SHIP_ID, name: 'gateway', crewToken: 'gateway-fixture', crewedAt: grant.signedInAt });
-  let isReachable = true;
+  const state = { isReachable: true, isEnabled: true, grant };
   const authorityOf = createCalendarAuthority({
     connections,
-    outsideParties: { isOn: () => Promise.resolve(true) },
+    outsideParties: { isOn: () => Promise.resolve(state.isEnabled) },
     parties: { find: () => Promise.resolve(party) },
-    reach: { sendReach: () => Promise.resolve(ok({ isReachable })) },
-    callGrantOf: () => Promise.resolve({ kind: 'grant', grant, person: { shipId: MATHILDE_SHIP_ID, name: 'mathilde' } }),
+    reach: { sendReach: () => Promise.resolve(ok({ isReachable: state.isReachable })) },
+    callGrantOf: () => Promise.resolve({ kind: 'grant', grant: state.grant, person: { shipId: state.grant.personShipId, name: 'mathilde' } }),
   });
   const subscription = { fleetId: FLEET_ID, party: 'calendar', subscriberShipId: SHIP_ID };
+
+  return { authorityOf, subscription, state };
+}
+
+it('refuses authority after the subscriber loses send reach to the party', async () => {
+  const { authorityOf, subscription, state } = await aSubscription();
 
   await expect(authorityOf(subscription)).resolves.toMatchObject({
     kind: 'authorized', personShipId: MATHILDE_SHIP_ID, signedInAt: grant.signedInAt,
   });
-  isReachable = false;
+  state.isReachable = false;
   await expect(authorityOf(subscription)).resolves.toEqual({ kind: 'refused' });
+});
+
+it('refuses authority when the fleet disables outside parties', async () => {
+  const { authorityOf, subscription, state } = await aSubscription();
+  state.isEnabled = false;
+
+  await expect(authorityOf(subscription)).resolves.toEqual({ kind: 'refused' });
+});
+
+it('requires a new subscription after the bound grant is replaced', async () => {
+  const { authorityOf, subscription, state } = await aSubscription();
+  const authorized = await authorityOf(subscription);
+  expect(authorized.kind).toBe('authorized');
+  if (authorized.kind !== 'authorized') return;
+  state.grant = { ...grant, signedInAt: new Date('2026-10-29T14:00:00.000Z') };
+
+  await expect(authorityOf({ ...subscription, binding: authorized })).resolves.toEqual({ kind: 'refused' });
 });
