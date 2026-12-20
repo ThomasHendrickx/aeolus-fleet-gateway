@@ -359,11 +359,14 @@ describe('a message that is no call the server can take', () => {
   });
 
   it.each([
+    { label: 'non-string image data', content: [{ type: 'image', data: 42, mimeType: 'image/png' }], message: 'malformed file' },
+    { label: 'missing audio MIME type', content: [{ type: 'audio', data: 'YQ==' }], message: 'malformed file' },
+    { label: 'invalid image MIME type', content: [{ type: 'image', data: 'YQ==', mimeType: 'invalid' }], message: 'malformed file' },
     { label: 'invalid base64', content: [{ type: 'image', data: 'YR==', mimeType: 'image/png' }], message: 'invalid base64' },
     { label: 'eleven files', content: Array.from({ length: 11 }, () => ({ type: 'text', text: 'data:image/png;base64,YQ==' })), message: '11 files, over the 10 file limit' },
     { label: 'a file over 25 MB', content: [{ type: 'audio', data: 'YWFh'.repeat(8_738_134), mimeType: 'audio/wav' }], message: '26214402 decoded bytes, over the 26214400 byte media limit' },
     { label: 'a mixed reply over 256 KB', content: [{ type: 'text', text: 'x'.repeat(262_144) }, { type: 'image', data: 'YQ==', mimeType: 'image/png' }], message: 'over the 262144 byte message limit' },
-    { label: 'a JSON spill over 25 MB', content: [{ type: 'text', text: 'x'.repeat(26_214_400) }], message: '26214455 bytes as JSON, over the 26214400 byte media limit' },
+    { label: 'a JSON result over 25 MB', content: [{ type: 'text', text: 'x'.repeat(26_214_400) }], message: '26214455 bytes as JSON, over the 26214400 byte media limit' },
   ])('sends a compact error for $label before uploading', async ({ content, message }) => {
     servers.state.outcome = { kind: 'answered', result: { content, isError: false } };
     crew.state.putRefusal = () => ({ code: 'UNAVAILABLE', message: 'Unexpected put' });
@@ -382,6 +385,19 @@ describe('a message that is no call the server can take', () => {
 
     expect(crew.sent()[0]?.payload).toBe(JSON.stringify(result));
     expect(crew.media.size).toBe(0);
+  });
+
+  it('sends a mixed result whose links and text fit exactly 256 KB', async () => {
+    servers.state.outcome = { kind: 'answered', result: { content: [
+      { type: 'text', text: 'x'.repeat(261_973) },
+      { type: 'image', data: 'YQ==', mimeType: 'image/png' },
+    ], isError: false } };
+
+    await expect(handCall({ party: CRM, delivery: aPushedDelivery() })).resolves.toEqual({ kind: 'handled' });
+
+    const [reply] = crew.sent();
+    expect(reply?.media).toHaveLength(1);
+    expect(Buffer.byteLength(reply?.payload ?? '')).toBe(262_144);
   });
 
   it('attaches exactly ten files including a file of exactly 25 MB', async () => {
@@ -473,12 +489,38 @@ describe('a message that is no call the server can take', () => {
     expect((await calls.find(delivery.deliveryId))?.state).toBe('done');
   });
 
+  it.each(['ack', 'handled'] as const)('stops scheduling reports when %s cannot find the delivery', async (step) => {
+    const delivery = aPushedDelivery();
+    crew.state.forgottenAt = step;
+
+    await handCall({ party: CRM, delivery });
+
+    expect(crew.sent()).toHaveLength(1);
+    await expect(handCall.resumeReports(CRM, { limit: 1, excluding: [] })).resolves.toEqual([]);
+  });
+
+  it('describes an empty file in the result and uploads the remaining file', async () => {
+    servers.state.outcome = { kind: 'answered', result: { content: [
+      { type: 'text', text: 'data:image/png;base64,', name: 'empty.png' },
+      { type: 'image', data: 'YQ==', mimeType: 'image/png' },
+    ], isError: false } };
+
+    await expect(handCall({ party: CRM, delivery: aPushedDelivery() })).resolves.toEqual({ kind: 'handled' });
+
+    const [reply] = crew.sent();
+    expect(reply?.media).toHaveLength(1);
+    expect(parsed(reply?.payload ?? '')).toEqual({ content: [
+      { type: 'text', text: 'empty.png was empty.' },
+      { type: 'resource_link', uri: `aeolus-media:${reply?.media?.[0]}`, mimeType: 'image/png', name: 'part-2' },
+    ], isError: false });
+  });
+
   it('sends one error reply without media when the fleet refuses a later upload', async () => {
     servers.state.outcome = { kind: 'answered', result: { content: [
       { type: 'image', mimeType: 'image/png', data: 'YQ==' },
       { type: 'audio', mimeType: 'audio/wav', data: 'Yg==' },
     ], isError: false } };
-    crew.state.putRefusal = (key) => key.endsWith(':1') ? { code: 'PAYLOAD_TOO_LARGE', message: 'Fleet media storage limit reached' } : undefined;
+    crew.state.putRefusal = (key) => key.endsWith(':1') ? { code: 'MEDIA_STORAGE_LIMIT', message: 'Fleet media storage limit reached' } : undefined;
 
     await expect(handCall({ party: CRM, delivery: aPushedDelivery() })).resolves.toEqual({ kind: 'handled' });
 
@@ -487,7 +529,7 @@ describe('a message that is no call the server can take', () => {
     expect(parsed(crew.sent()[0]?.payload ?? '')).toEqual({ content: [{ type: 'text', text: 'Could not store tool result media: Fleet media storage limit reached' }], isError: true });
   });
 
-  it('spills a file-free result too large for a message', async () => {
+  it('sends a file-free result too large for a message as media', async () => {
     const result = { content: [{ type: 'text', text: 'x'.repeat(270_000) }], structuredContent: { count: 1 }, isError: true };
     servers.state.outcome = { kind: 'answered', result };
 

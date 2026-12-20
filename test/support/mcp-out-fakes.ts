@@ -106,6 +106,7 @@ export function fakeProxyShipCrew() {
     /** Whether each acknowledgement is lost: the fleet does not answer it, and hands its delivery again. */
     isAckLost: boolean;
     isHandledLost?: boolean;
+    forgottenAt?: 'ack' | 'handled';
     waiting: PushedDelivery[];
     isPutResponseLost?: (idempotencyKey: string) => boolean;
     putRefusal?: (idempotencyKey: string) => FleetRefusal | undefined;
@@ -157,6 +158,9 @@ export function fakeProxyShipCrew() {
       return Promise.resolve(ok(undefined));
     },
     ack: (crewToken, deliveryId) => {
+      if (state.forgottenAt === 'ack') {
+        return Promise.resolve(err({ code: 'DELIVERY_NOT_FOUND', message: 'Delivery not found' }));
+      }
       if (state.isAckLost) {
         return Promise.resolve(err({ code: 'UNAVAILABLE', message: 'The fleet did not answer' }));
       }
@@ -166,6 +170,9 @@ export function fakeProxyShipCrew() {
       return Promise.resolve(ok(undefined));
     },
     handled: (crewToken, deliveryId) => {
+      if (state.forgottenAt === 'handled') {
+        return Promise.resolve(err({ code: 'DELIVERY_NOT_FOUND', message: 'Delivery not found' }));
+      }
       if (state.isHandledLost) {
         return Promise.resolve(err({ code: 'UNAVAILABLE', message: 'No handled response' }));
       }
