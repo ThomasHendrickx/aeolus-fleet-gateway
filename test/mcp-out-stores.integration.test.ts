@@ -121,6 +121,20 @@ describe("the gateway's calls in Postgres", () => {
     await expect(createPrismaCalls(prisma).find(call.deliveryId)).resolves.toEqual({ ...call, reply: final });
   });
 
+  it('keeps the answered upload plan for ten files of 25 MB each', async () => {
+    const deliveryId = 'dlv_01m3tbfspe96yf1rnr4ank9d07';
+    const data = `${'YWFh'.repeat(8_738_133)}YQ==`;
+    const content = Array.from({ length: 10 }, () => null);
+    const attachments = content.map((_, index) => ({ index, name: `part-${String(index + 1)}`, contentType: 'image/png', data, encoding: 'base64' as const }));
+    const reply = { ...REPLY, payload: '', uploadPlan: { result: { content, isError: false }, attachments } };
+
+    await createPrismaCalls(prisma).save({ deliveryId, fleetId: FLEET, party: 'crm', state: 'answered', reply });
+    const recovered = await createPrismaCalls(prisma).find(deliveryId);
+
+    expect(recovered?.state).toBe('answered');
+    expect(recovered?.reply?.uploadPlan?.attachments.map((file) => file.data === data)).toEqual(content.map(() => true));
+  }, 120_000);
+
   it('finds pending handled reports only for the current fleet and party', async () => {
     const calls = createPrismaCalls(prisma);
     const call = { deliveryId: 'dlv_01m3tbfspe96yf1rnr4ank9d04', fleetId: FLEET, party: 'crm', state: 'sent', reply: REPLY } as const;
