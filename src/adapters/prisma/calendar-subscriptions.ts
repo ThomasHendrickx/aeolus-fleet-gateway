@@ -76,16 +76,19 @@ export function createPrismaCalendarSubscriptions(db: PrismaClient): CalendarSub
         data: change.pending.map((pending) => ({ ...pending, fleetId, subscriptionId: id })),
         skipDuplicates: true,
       });
-      for (const { eventId, version } of change.references ?? []) {
-        const reference = { fleetId, subscriptionId: id, eventId };
-        if (version === null) {
-          await tx.calendarEventReference.deleteMany({ where: reference });
-        } else {
-          await tx.calendarEventReference.upsert({
-            where: { fleetId_subscriptionId_eventId: reference },
-            create: { ...reference, version }, update: { version },
-          });
-        }
+      const references = new Map((change.references ?? []).map(({ eventId, version }) => [eventId, version]));
+      const upserts = [...references].flatMap(([eventId, version]) => version === null ? [] : [{ event_id: eventId, version }]);
+      const removals = [...references].flatMap(([eventId, version]) => version === null ? [eventId] : []);
+      if (upserts.length > 0) {
+        await tx.$executeRaw`
+          INSERT INTO calendar_event_references (fleet_id, subscription_id, event_id, version)
+          SELECT ${fleetId}, ${id}::uuid, event_id, version
+          FROM jsonb_to_recordset(${JSON.stringify(upserts)}::jsonb) AS incoming(event_id text, version text)
+          ON CONFLICT (fleet_id, subscription_id, event_id) DO UPDATE SET version = EXCLUDED.version
+        `;
+      }
+      if (removals.length > 0) {
+        await tx.calendarEventReference.deleteMany({ where: { fleetId, subscriptionId: id, eventId: { in: removals } } });
       }
       return true;
     }),

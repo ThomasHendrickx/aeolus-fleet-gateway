@@ -17,8 +17,7 @@ export type ListCalendarChanges = (request: {
 }) => Promise<CalendarPage>;
 
 type SyncOutcome = 'current' | 'unavailable' | 'refused';
-const MAX_PAGES = 100;
-const RECONCILE_AFTER_MS = 15 * 60_000;
+const RESUME_AFTER_MS = 30_000;
 
 export function createCalendarSync(deps: {
   clock: Clock;
@@ -34,7 +33,8 @@ export function createCalendarSync(deps: {
     let pageToken: string | undefined;
     const pending: PendingCalendarSend[] = [];
     const references: CalendarReference[] = [];
-    for (let pageNumber = 0; pageNumber < MAX_PAGES; pageNumber += 1) {
+    const seenPages = new Set<string>();
+    for (;;) {
       const page = await deps.list({
         calendarId: subscription.calendarId, accessToken,
         ...(position === null ? {} : { syncToken: position }),
@@ -44,6 +44,7 @@ export function createCalendarSync(deps: {
         if (!(await deps.subscriptions.reset(id, { from: position, at: deps.clock.now() }))) return 'unavailable';
         position = null;
         pageToken = undefined;
+        seenPages.clear();
         pending.length = 0;
         references.length = 0;
         continue;
@@ -69,13 +70,13 @@ export function createCalendarSync(deps: {
       if (page.syncToken !== undefined) {
         const wasCommitted = await deps.subscriptions.advance(id, {
           from: position, to: page.syncToken, pending, references,
-          at: new Date(deps.clock.now().getTime() + RECONCILE_AFTER_MS),
+          at: new Date(deps.clock.now().getTime() + RESUME_AFTER_MS),
         });
         return wasCommitted ? 'current' : 'unavailable';
       }
       pageToken = page.pageToken;
-      if (pageToken === undefined) return 'unavailable';
+      if (pageToken === undefined || seenPages.has(pageToken)) return 'unavailable';
+      seenPages.add(pageToken);
     }
-    return 'unavailable';
   };
 }
