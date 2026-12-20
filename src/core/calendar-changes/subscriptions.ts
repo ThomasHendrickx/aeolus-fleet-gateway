@@ -40,6 +40,11 @@ export interface CalendarReference {
 export interface CalendarSubscriptions {
   add(input: CalendarSubscriptionKey & CalendarSubscriptionId & { binding: CalendarGrantBinding; nextCheckAt: Date }): Promise<void>;
   find(key: CalendarSubscriptionKey): Promise<CalendarSubscription | undefined>;
+  get(id: CalendarSubscriptionId): Promise<CalendarSubscription | undefined>;
+  remove(id: CalendarSubscriptionId): Promise<void>;
+  schedule(id: CalendarSubscriptionId, at: Date): Promise<void>;
+  due(fleetId: FleetId, input: { at: Date; limit: number }): Promise<CalendarSubscriptionId[]>;
+  locked<T>(id: CalendarSubscriptionId, run: () => Promise<T>): Promise<T | undefined>;
   pending(id: CalendarSubscriptionId): Promise<readonly PendingCalendarSend[]>;
   accept(id: CalendarSubscriptionId, idempotencyKey: string): Promise<void>;
   refuse(id: CalendarSubscriptionId, reason: string): Promise<void>;

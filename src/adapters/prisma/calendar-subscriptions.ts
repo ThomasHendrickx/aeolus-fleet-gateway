@@ -1,24 +1,44 @@
 import { idSchema } from '@aeolus-fleet/common';
 
-import type { CalendarSubscriptions } from '../../core/calendar-changes/subscriptions.js';
+import type { CalendarSubscription, CalendarSubscriptions } from '../../core/calendar-changes/subscriptions.js';
+import type { CalendarSubscription as StoredCalendarSubscription } from './generated/client.js';
 import type { PrismaClient } from './client.js';
+
+const LOCK_TIMEOUT_MS = 120_000;
+
+function subscriptionOf(row: StoredCalendarSubscription | null): CalendarSubscription | undefined {
+  if (row === null) return undefined;
+  const { fleetId, subscriberShipId, personShipId, proxyShipId, signedInAt, ...subscription } = row;
+  return {
+    ...subscription, fleetId: idSchema('fleet').parse(fleetId), subscriberShipId: idSchema('ship').parse(subscriberShipId),
+    binding: { personShipId: idSchema('ship').parse(personShipId), proxyShipId: idSchema('ship').parse(proxyShipId), signedInAt },
+  };
+}
 
 export function createPrismaCalendarSubscriptions(db: PrismaClient): CalendarSubscriptions {
   return {
     add: async ({ binding, ...subscription }) => {
-      await db.calendarSubscription.create({ data: { ...subscription, ...binding } });
+      await db.calendarSubscription.createMany({ data: { ...subscription, ...binding }, skipDuplicates: true });
     },
-    find: async ({ fleetId: fleet, subscriberShipId: subscriber, party, calendarId }) => {
-      const row = await db.calendarSubscription.findUnique({
-        where: { fleetId_subscriberShipId_party_calendarId: { fleetId: fleet, subscriberShipId: subscriber, party, calendarId } },
+    find: async ({ fleetId, subscriberShipId, party, calendarId }) => subscriptionOf(await db.calendarSubscription.findUnique({
+      where: { fleetId_subscriberShipId_party_calendarId: { fleetId, subscriberShipId, party, calendarId } },
+    })),
+    get: async (id) => subscriptionOf(await db.calendarSubscription.findUnique({ where: { fleetId_id: id } })),
+    remove: async (id) => { await db.calendarSubscription.deleteMany({ where: id }); },
+    schedule: async (id, nextCheckAt) => { await db.calendarSubscription.updateMany({ where: id, data: { nextCheckAt } }); },
+    due: async (fleetId, { at, limit }) => {
+      const rows = await db.calendarSubscription.findMany({
+        where: { fleetId, refusal: null, nextCheckAt: { lte: at } },
+        select: { id: true }, orderBy: { nextCheckAt: 'asc' }, take: limit,
       });
-      if (row === null) return undefined;
-      const { fleetId, subscriberShipId, personShipId, proxyShipId, signedInAt, ...subscription } = row;
-      return {
-        ...subscription, fleetId: idSchema('fleet').parse(fleetId), subscriberShipId: idSchema('ship').parse(subscriberShipId),
-        binding: { personShipId: idSchema('ship').parse(personShipId), proxyShipId: idSchema('ship').parse(proxyShipId), signedInAt },
-      };
+      return rows.map(({ id }) => ({ fleetId, id }));
     },
+    locked: (id, run) => db.$transaction(async (tx) => {
+      const [lock] = await tx.$queryRaw<{ isTaken: boolean }[]>`
+        SELECT pg_try_advisory_xact_lock(hashtextextended(${'calendar:' + id.fleetId + ':' + id.id}, 0)) AS "isTaken"
+      `;
+      return lock?.isTaken === true ? run() : undefined;
+    }, { timeout: LOCK_TIMEOUT_MS }),
     pending: ({ fleetId, id }) => db.calendarPendingSend.findMany({
       where: { fleetId, subscriptionId: id },
       select: { idempotencyKey: true, eventId: true, kind: true },
