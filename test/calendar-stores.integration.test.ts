@@ -28,19 +28,20 @@ it('recovers the provider position and pending sends as one committed change aft
 
   await subscriptions.add({ ...scope, id, binding, nextCheckAt: signedInAt });
   await expect(subscriptions.advance({ fleetId: FLEET_ID, id }, {
-    from: null, to: 'next-sync-position', pending: [pending], references: [{ eventId: 'event-1', version: 'v1' }], at: signedInAt,
+    from: null, to: 'next-sync-position', pending: [pending], references: [{ eventId: 'event-1', version: 'v1' }], syncedAt: signedInAt, at: signedInAt,
   })).resolves.toBe(true);
   await expect(subscriptions.advance({ fleetId: FLEET_ID, id }, {
-    from: null, to: 'stale-attempt', pending: [{ ...pending, idempotencyKey: 'stale-send' }], at: signedInAt,
+    from: null, to: 'stale-attempt', pending: [{ ...pending, idempotencyKey: 'stale-send' }], syncedAt: signedInAt, at: signedInAt,
   })).resolves.toBe(false);
 
   const restarted = createPrismaCalendarSubscriptions(prisma);
   await expect(restarted.find(scope)).resolves.toMatchObject({ syncToken: 'next-sync-position' });
   const key = { fleetId: FLEET_ID, id };
+  const detectedAt = new Date('2026-12-20T13:00:00Z');
   await expect(restarted.pending(key)).resolves.toEqual([pending]);
   await expect(restarted.known(key, ['event-1'])).resolves.toEqual(new Map([['event-1', 'v1']]));
-  await expect(restarted.reset(key, { from: 'next-sync-position', at: signedInAt })).resolves.toBe(true);
-  await expect(restarted.find(scope)).resolves.toMatchObject({ syncToken: null, missedAt: signedInAt, missedSince: signedInAt, missedReason: 'invalidSyncToken' });
+  await expect(restarted.reset(key, { from: 'next-sync-position', at: detectedAt, reason: 'invalidSyncToken' })).resolves.toBe(true);
+  await expect(restarted.find(scope)).resolves.toMatchObject({ syncToken: null, missedAt: detectedAt, missedSince: signedInAt, missedReason: 'invalidSyncToken' });
   await expect(restarted.known(key, ['event-1'])).resolves.toEqual(new Map());
   await expect(restarted.pending(key)).resolves.toEqual([pending]);
   await restarted.accept(key, pending.idempotencyKey);

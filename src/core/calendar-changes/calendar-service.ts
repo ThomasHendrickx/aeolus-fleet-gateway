@@ -121,7 +121,7 @@ export function createCalendarService(deps: {
       if (authority.kind !== 'authorized') return undefined;
       return {
         isCurrent: stored.syncToken !== null && stored.refusal === null,
-        missedWindow: stored.missedAt === null ? null : { at: stored.missedAt.toISOString(), reason: 'invalidSyncToken' },
+        missedWindow: stored.missedAt === null ? null : { since: stored.missedSince?.toISOString() ?? null, at: stored.missedAt.toISOString(), reason: stored.missedReason },
         refusal: stored.refusal,
       };
     },

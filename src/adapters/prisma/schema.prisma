@@ -849,6 +849,9 @@ model CalendarSubscription {
   signedInAt       DateTime @map("signed_in_at") @db.Timestamptz(3)
   syncToken        String?  @map("sync_token")
   nextCheckAt      DateTime @map("next_check_at") @db.Timestamptz(3)
+  syncedAt         DateTime? @map("synced_at") @db.Timestamptz(3)
+  missedSince      DateTime? @map("missed_since") @db.Timestamptz(3)
+  missedReason     String?   @map("missed_reason")
   missedAt        DateTime? @map("missed_at") @db.Timestamptz(3)
   refusal         String?
   pending         CalendarPendingSend[]

@@ -10,7 +10,7 @@ const at = new Date('2026-12-20T12:00:00Z');
 const subscription: CalendarSubscription = {
   id: 'a72e56cb-9fac-43a8-b823-dff913292fb1', fleetId: FLEET_ID, subscriberShipId: SHIP_ID, party: 'calendar',
   calendarId: 'calendar@example.test', binding: { personShipId: MATHILDE_SHIP_ID, proxyShipId: SHIP_ID, signedInAt: at },
-  syncToken: 'position', nextCheckAt: at, missedAt: null, refusal: null,
+  syncToken: 'position', nextCheckAt: at, syncedAt: null, missedSince: null, missedReason: null, missedAt: null, refusal: null,
 };
 const pending: PendingCalendarSend = { calendarId: subscription.calendarId, eventId: 'event-1', kind: 'updated', idempotencyKey: 'stable-key' };
 

@@ -13,7 +13,7 @@ it('overlaps channels at renewal and reconciles from the saved position before s
   const id = { fleetId: FLEET_ID, id: 'subscription' };
   const subscription: CalendarSubscription = {
     ...id, party: 'calendar', calendarId: 'watched@example.test', subscriberShipId: SHIP_ID, binding,
-    nextCheckAt: now, syncToken: 'last-position', missedAt: null, refusal: null,
+    nextCheckAt: now, syncToken: 'last-position', syncedAt: null, missedSince: null, missedReason: null, missedAt: null, refusal: null,
   };
   const old: CalendarChannel = {
     fleetId: FLEET_ID, id: 'old-channel', subscriptionId: id.id, verificationHash: 'old-hash',

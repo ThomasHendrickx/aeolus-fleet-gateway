@@ -22,6 +22,9 @@ export interface CalendarSubscription extends CalendarSubscriptionKey, CalendarS
   readonly binding: CalendarGrantBinding;
   readonly syncToken: string | null;
   readonly nextCheckAt: Date;
+  readonly syncedAt: Date | null;
+  readonly missedSince: Date | null;
+  readonly missedReason: string | null;
   readonly missedAt: Date | null;
   readonly refusal: string | null;
 }
@@ -49,7 +52,7 @@ export interface CalendarSubscriptions {
   pending(id: CalendarSubscriptionId): Promise<readonly PendingCalendarSend[]>;
   accept(id: CalendarSubscriptionId, idempotencyKey: string): Promise<void>;
   refuse(id: CalendarSubscriptionId, reason: string): Promise<void>;
-  reset(id: CalendarSubscriptionId, change: { from: string; at: Date }): Promise<boolean>;
+  reset(id: CalendarSubscriptionId, change: { from: string; at: Date; reason: string }): Promise<boolean>;
   known(id: CalendarSubscriptionId, eventIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
-  advance(id: CalendarSubscriptionId, change: { from: string | null; to: string; pending: readonly PendingCalendarSend[]; references?: readonly CalendarReference[]; at: Date }): Promise<boolean>;
+  advance(id: CalendarSubscriptionId, change: { from: string | null; to: string; pending: readonly PendingCalendarSend[]; references?: readonly CalendarReference[]; at: Date; syncedAt: Date }): Promise<boolean>;
 }

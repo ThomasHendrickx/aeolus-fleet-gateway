@@ -54,9 +54,12 @@ export function createPrismaCalendarSubscriptions(db: PrismaClient): CalendarSub
       ]);
     },
     reset: ({ fleetId, id }, change) => db.$transaction(async (tx) => {
+      const current = await tx.calendarSubscription.findUnique({
+        where: { fleetId_id: { fleetId, id } }, select: { syncedAt: true },
+      });
       const updated = await tx.calendarSubscription.updateMany({
         where: { fleetId, id, syncToken: change.from, refusal: null },
-        data: { syncToken: null, missedAt: change.at },
+        data: { syncToken: null, missedAt: change.at, missedSince: current?.syncedAt ?? null, missedReason: change.reason },
       });
       if (updated.count === 0) return false;
       await tx.calendarEventReference.deleteMany({ where: { fleetId, subscriptionId: id } });
@@ -69,7 +72,7 @@ export function createPrismaCalendarSubscriptions(db: PrismaClient): CalendarSub
     advance: ({ fleetId, id }, change) => db.$transaction(async (tx) => {
       const updated = await tx.calendarSubscription.updateMany({
         where: { fleetId, id, syncToken: change.from, refusal: null },
-        data: { syncToken: change.to, nextCheckAt: change.at },
+        data: { syncToken: change.to, nextCheckAt: change.at, syncedAt: change.syncedAt },
       });
       if (updated.count === 0) return false;
       await tx.calendarPendingSend.createMany({

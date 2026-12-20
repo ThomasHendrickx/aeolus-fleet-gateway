@@ -43,7 +43,7 @@ export function createCalendarSync(deps: {
         ...(pageToken === undefined ? {} : { pageToken }),
       });
       if (page.kind === 'invalidSyncToken' && position !== null) {
-        if (!(await deps.subscriptions.reset(id, { from: position, at: deps.clock.now() }))) return 'unavailable';
+        if (!(await deps.subscriptions.reset(id, { from: position, at: deps.clock.now(), reason: 'invalidSyncToken' }))) return 'unavailable';
         position = null;
         pageToken = undefined;
         seenPages.clear();
@@ -72,6 +72,7 @@ export function createCalendarSync(deps: {
       if (page.syncToken !== undefined) {
         const wasCommitted = await deps.subscriptions.advance(id, {
           from: position, to: page.syncToken, pending, references,
+          syncedAt: deps.clock.now(),
           at: new Date(deps.clock.now().getTime() + RESUME_AFTER_MS),
         });
         return wasCommitted ? 'current' : 'unavailable';
