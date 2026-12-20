@@ -30,3 +30,35 @@ it('treats a gone incremental sync position as a missed window', async () => {
 
   await expect(api.list({ calendarId: 'calendar', accessToken: 'fixture', syncToken: 'old' })).resolves.toEqual({ kind: 'invalidSyncToken' });
 });
+
+it('registers the preallocated channel and returns its provider binding', async () => {
+  const api = createCalendarApi((url, init) => {
+    expect(url.pathname).toBe('/calendar/v3/calendars/calendar/events/watch');
+    expect(init).toMatchObject({ method: 'POST', redirect: 'error' });
+    expect(JSON.parse(String(init?.body))).toEqual({
+      id: 'channel',
+      type: 'web_hook',
+      address: 'https://gateway.example.test/webhooks/calendar',
+      token: 'verification',
+    });
+    return Promise.resolve(Response.json({ id: 'channel', resourceId: 'provider-resource', expiration: '1900000000000' }));
+  });
+
+  await expect(api.watch({
+    calendarId: 'calendar',
+    accessToken: 'fixture',
+    channelId: 'channel',
+    callbackUrl: 'https://gateway.example.test/webhooks/calendar',
+    verification: 'verification',
+  })).resolves.toEqual({ kind: 'watching', resourceId: 'provider-resource', expiresAt: new Date(1900000000000) });
+});
+
+it('stops only the bound channel and provider resource', async () => {
+  const api = createCalendarApi((url, init) => {
+    expect(url.pathname).toBe('/calendar/v3/channels/stop');
+    expect(JSON.parse(String(init?.body))).toEqual({ id: 'channel', resourceId: 'provider-resource' });
+    return Promise.resolve(new Response(null, { status: 204 }));
+  });
+
+  await expect(api.stop({ accessToken: 'fixture', channelId: 'channel', resourceId: 'provider-resource' })).resolves.toEqual({ kind: 'stopped' });
+});
