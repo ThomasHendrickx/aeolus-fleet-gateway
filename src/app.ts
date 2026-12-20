@@ -74,6 +74,8 @@ import { createCheckServer } from './core/parties/check-server.js';
 import { createReadPartyTools } from './core/parties/read-party-tools.js';
 import { createGrantCalls } from './core/mcp-out/grant-calls.js';
 import { createHandCall } from './core/mcp-out/hand-call.js';
+import { setupCalendarChanges } from './calendar-changes.js';
+import { createCalendarAuthority } from './core/calendar-changes/calendar-authority.js';
 import { createCallGrantOf } from './core/party-grants/call-grant.js';
 import { createRefreshGrant } from './core/party-grants/refresh-grant.js';
 import { createKeepGrantsAlive } from './core/party-grants/keep-grants-alive.js';
@@ -1067,6 +1069,13 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
 
   const credentialOf = createCredentialOf({ connections });
   const authenticateActor = createAuthenticateActor({ authenticateOperator, door, connections, accountOf });
+  const calendarChanges = setupCalendarChanges({
+    server, db: prisma, publicUrl: issuer, clock, connections, authenticate: authenticateActor, refreshGrant, sender: door,
+    authorityOf: createCalendarAuthority({
+      connections, parties, reach: door, callGrantOf: createCallGrantOf({ connections, door, grants: partyGrants }),
+      outsideParties: { isOn: async (fleetId) => await isServed(fleetId) && await servesOutsideParties(fleetId) },
+    }),
+  });
   const outcomes = createOutcomeWorker({
     expireRequests: createExpireRequests({ requests: pendingRequests, clock }),
     tellOutcomes: createTellOutcomes({ notices: createPrismaOutcomeNotices(prisma), requests: pendingRequests, connections, sender: door }),
@@ -1434,6 +1443,7 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
       argoInboxInSlack.start();
       argoWakes.start();
       grantKeeper.start();
+      calendarChanges.start();
       return restored;
     },
     close: async () => {
@@ -1454,6 +1464,7 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
       await argoInboxInSlack.stop();
       await argoWakes.stop();
       await grantKeeper.stop();
+      await calendarChanges.stop();
       await workers.stop();
       await server.close();
     },
