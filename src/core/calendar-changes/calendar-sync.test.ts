@@ -58,3 +58,21 @@ it('uses the same change request when Calendar filters resolve to the same calen
   expect(requests[0]).toEqual(requests[1]);
   expect(requests[0]).toEqual([expect.objectContaining({ calendarId: calendar.providerCalendarId, eventId: 'event-1' })]);
 });
+
+it('labels a new event as created when its provider timestamps match', async () => {
+  const requests: unknown[] = [];
+  const sync = createCalendarSync({
+    clock: { now: () => at },
+    list: () => Promise.resolve({ kind: 'page', canReadEvents: true, events: [
+      { id: 'new-event', etag: '"1"', created: at.toISOString(), updated: at.toISOString() },
+    ], syncToken: 'next' }),
+    subscriptions: {
+      reset: () => Promise.resolve(false),
+      known: () => Promise.resolve(new Map()),
+      advance: (_id, change) => { requests.push(change.pending); return Promise.resolve(true); },
+    },
+    hash: (text) => text,
+  });
+  await sync({ subscription, accessToken: 'fixture', resourceId: 'calendar-resource', providerCalendarId: 'owner@example.test' });
+  expect(requests[0]).toEqual([expect.objectContaining({ eventId: 'new-event', kind: 'created' })]);
+});
