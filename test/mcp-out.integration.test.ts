@@ -1,3 +1,4 @@
+import { GenericContainer, Wait } from 'testcontainers';
 import { idSchema, needsAttentionOutputSchema, type ShipId } from '@aeolus-fleet/common';
 import { afterEach, beforeEach, describe, expect, inject } from 'vitest';
 import { fleetTest as it, freshFleetTest } from './support/fleet-test.js';
@@ -12,6 +13,9 @@ import { startFleetServer, type FleetServer } from './support/fleet-server.js';
 import { connectGateway, mutate, query } from './support/gateway-api.js';
 import { lookupShip, receiveOne, send } from './support/ship.js';
 import { TEST_GATEWAY_SECRET } from './support/mcp-client.js';
+import { LOCALSTACK_IMAGE } from './support/container-images.js';
+import { stopContainer } from './support/stop-container.js';
+import { testRunLabels } from './support/test-run-labels.js';
 import { outsidePartiesOn } from './support/outside-parties.js';
 
 // MCP out end to end (interop 3.3, 5.2): argo approves the mock CRM through
@@ -44,8 +48,42 @@ async function started(): Promise<string> {
   return app.server.listen({ host: '127.0.0.1', port: 0 });
 }
 
-beforeEach<{ isFresh: boolean }>(async ({ isFresh }) => {
-  [fleet, crm, databaseUrl] = await Promise.all([startFleetServer(inject('postgresUrl'), { isFresh }), startMockCrm({ slowToolMs: 50 }), migratedDatabase(inject('postgresUrl'))]);
+const mediaTest = it.extend({ hasMediaStore: true });
+const MEDIA_FIXTURE_BYTES = 320 * 1024;
+const RESULT_FILES = {
+  image: Buffer.concat([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jA1sAAAAASUVORK5CYII=', 'base64'), Buffer.alloc(MEDIA_FIXTURE_BYTES)]),
+  document: Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(MEDIA_FIXTURE_BYTES, 0x20), Buffer.from('\n%%EOF\n')]),
+};
+
+const mediaStores: (() => Promise<void>)[] = [];
+
+async function mediaEnvironment(): Promise<Record<string, string>> {
+  const port = 4566;
+  const bucket = 'tool-result-media';
+  const store = await new GenericContainer(LOCALSTACK_IMAGE)
+    .withLabels(testRunLabels(inject('testRun')))
+    .withEnvironment({ SERVICES: 's3' })
+    .withExposedPorts(port)
+    .withWaitStrategy(Wait.forLogMessage(/^Ready\.$/m))
+    .start();
+  mediaStores.push(() => stopContainer({ name: 'LocalStack', stop: () => store.stop() }));
+  expect((await store.exec(['awslocal', 's3', 'mb', `s3://${bucket}`])).exitCode).toBe(0);
+  return {
+    MEDIA_STORE_BUCKET: bucket,
+    MEDIA_STORE_REGION: 'us-east-1',
+    MEDIA_STORE_ACCESS_KEY_ID: 'test',
+    MEDIA_STORE_SECRET_ACCESS_KEY: 'test',
+    MEDIA_STORE_ENDPOINT: `http://${store.getHost()}:${String(store.getMappedPort(port))}`,
+  };
+}
+
+beforeEach<{ isFresh: boolean; hasMediaStore?: boolean }>(async ({ isFresh, hasMediaStore }) => {
+  const environment = hasMediaStore ? await mediaEnvironment() : undefined;
+  [fleet, crm, databaseUrl] = await Promise.all([
+    startFleetServer(inject('postgresUrl'), { isFresh, environment }),
+    startMockCrm({ slowToolMs: 50, ...(hasMediaStore ? { resultFiles: RESULT_FILES } : {}) }),
+    migratedDatabase(inject('postgresUrl')),
+  ]);
   cookie = await signIn(fleet);
   const agent = await commission(fleet, { cookie, ship: { name: 'agent', type: 'agent', scopes: ['messages:send'] } });
   caller = { shipId: agent.shipId, crewToken: await register(fleet, agent) };
@@ -59,6 +97,7 @@ beforeEach<{ isFresh: boolean }>(async ({ isFresh }) => {
 afterEach(async () => {
   await Promise.all(apps.splice(0).map((app) => app.close()));
   await Promise.all([crm.close(), fleet.stop()]);
+  await Promise.all(mediaStores.splice(0).map((close) => close()));
 });
 
 /** argo connects the gateway and approves the CRM through it: its proxy ship, commissioned and crewed by the gateway. */
@@ -86,6 +125,28 @@ async function needsAttention() {
   }
   return [];
 }
+
+mediaTest('fetches the exact image and document bytes using the tool reply message ID', { timeout: 120_000 }, async () => {
+  await approved(await started());
+  const request = await callTool('export_deal', {});
+  const reply = await receiveOne(fleet, caller.crewToken);
+  expect(reply?.inReplyTo).toBe(request);
+  expect(reply?.media?.map(({ contentType }) => contentType)).toEqual(['image/png', 'application/pdf']);
+
+  if (!reply?.media) {
+    throw new Error('The tool reply did not name media');
+  }
+  for (const [index, bytes] of [RESULT_FILES.image, RESULT_FILES.document].entries()) {
+    const response = await fetch(`${fleet.url}/api/v1/ship/media`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${caller.crewToken}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ messageId: reply.messageId, mediaId: reply.media[index]?.id }),
+    });
+    expect(response.status).toBe(200);
+    expect(Buffer.from(await response.arrayBuffer()).equals(bytes)).toBe(true);
+  }
+  expect(crm.calls.get('export_deal')).toBe(1);
+});
 
 function callTool(tool: string, args: Record<string, unknown>) {
   return send(fleet, { crewToken: caller.crewToken, to: proxyShipId, contentType: `application/vnd.aeolus.mcp-tool+json; name=${tool}`, payload: JSON.stringify(args) });
