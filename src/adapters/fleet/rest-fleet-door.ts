@@ -55,7 +55,7 @@ import {
 } from '@aeolus-fleet/common';
 import { z } from 'zod';
 
-import type { FleetDoor, FleetRefusal, GatewayInbox } from '../../core/connection/ports.js';
+import type { FleetDoor, FleetRefusal, GatewayInbox, SendReachDoor } from '../../core/connection/ports.js';
 import type { CallSender, Discovery, ReplyReceiver, SentMessages } from '../../core/mcp-in/ports.js';
 import type { MeetingCallDoor } from '../../core/meetings/meeting-calls.js';
 import type { MeetingControls } from '../../core/meetings/control-ports.js';
@@ -273,7 +273,7 @@ function parsedOf<T>(schema: z.ZodType<T>, payload: string): T | undefined {
 export function createRestFleetDoor(
   fleetUrl: string,
   options: { busyWaitsMs?: readonly number[]; random?: () => number; wait?: (waitMs: number) => Promise<void> } = {},
-): FleetDoor & ProxyShipDoor & StatementDoor & ProxyShipCrew & Discovery & CallSender & ReplyReceiver & SentMessages & AccountDoor & Owners & { person: PersonShipDoor; meetings: PersonMeetingDoor; meetingControls: MeetingControls; meetingCalls: MeetingCallDoor; gatewayInbox: GatewayInbox } {
+): FleetDoor & SendReachDoor & ProxyShipDoor & StatementDoor & ProxyShipCrew & Discovery & CallSender & ReplyReceiver & SentMessages & AccountDoor & Owners & { person: PersonShipDoor; meetings: PersonMeetingDoor; meetingControls: MeetingControls; meetingCalls: MeetingCallDoor; gatewayInbox: GatewayInbox } {
   const door = { fleetUrl, busyWaitsMs: options.busyWaitsMs ?? FLEET_BUSY_WAITS_MS, random: options.random ?? Math.random, wait: options.wait ?? ((waitMs: number) => wait(waitMs)) };
   const call = <T>(request: FleetCall<T>) => callFleet(door, request);
   const done = async (crewToken: string, request: { path: string; body: unknown }) => {
@@ -303,6 +303,8 @@ export function createRestFleetDoor(
         crewToken,
         answers: z.object({ shipId: idSchema('ship'), fleetId: idSchema('fleet'), name: z.string(), type: z.string() }),
       }),
+    sendReach: (crewToken, ships) =>
+      call({ path: '/fleet/sendReach', method: 'POST', crewToken, body: ships, answers: z.object({ isReachable: z.boolean() }) }),
     ownerOf: async (crewToken, shipId) => {
       const read = await call({ path: '/fleet/ship', method: 'POST', crewToken, body: { shipId }, answers: shipDetailOutputSchema });
       return read.isOk ? ok(read.value.owner?.id ?? null) : read;

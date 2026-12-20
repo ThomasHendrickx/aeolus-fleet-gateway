@@ -10,8 +10,8 @@ import { runningVersion } from '../http/version.js';
 
 export type { VersionFetch };
 
-/** Core/common 0.54.0 provides the public ship media routes. */
-export const MINIMUM_CORE_VERSION = '0.54.0';
+/** Core 0.55.0 provides delegated send reach for Calendar subscriptions. */
+export const MINIMUM_CORE_VERSION = '0.55.0';
 
 /** Stops the start when the fleet's core is older than the gateway needs, or does not say its version. */
 export async function requireCoreVersion(fleetUrl: string, fetch: VersionFetch = globalThis.fetch): Promise<void> {
