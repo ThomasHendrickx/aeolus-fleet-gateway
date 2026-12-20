@@ -6,6 +6,8 @@ interface EventReference {
   readonly id: string;
   readonly etag?: string | undefined;
   readonly status?: string | undefined;
+  readonly created?: string | undefined;
+  readonly updated?: string | undefined;
 }
 
 type CalendarPage =
@@ -60,7 +62,7 @@ export function createCalendarSync(deps: {
         if (version === undefined) continue;
         references.push({ eventId: event.id, version: isCancelled ? null : version });
         if (position === null || (!isCancelled && version === previous)) continue;
-        const kind = isCancelled ? 'cancelled' : 'updated';
+        const kind = changeKindOf(event);
         pending.push({
           eventId: event.id, kind, calendarId: providerCalendarId,
           idempotencyKey: deps.hash(JSON.stringify(['calendar', subscription.fleetId, subscription.binding.proxyShipId,
@@ -79,4 +81,10 @@ export function createCalendarSync(deps: {
       seenPages.add(pageToken);
     }
   };
+}
+
+function changeKindOf(event: EventReference): PendingCalendarSend['kind'] {
+  if (event.status === 'cancelled') return 'cancelled';
+  if (event.created !== undefined && event.created === event.updated) return 'created';
+  return 'updated';
 }

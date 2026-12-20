@@ -8,6 +8,8 @@ const eventSchema = z.object({
   id: z.string().min(1),
   etag: z.string().min(1).optional(),
   status: z.string().optional(),
+  created: z.string().optional(),
+  updated: z.string().optional(),
 });
 
 const eventPageSchema = z.object({
@@ -81,7 +83,7 @@ export function createCalendarApi(fetchCalendar: (url: URL, init: RequestInit) =
       const url = eventsUrl(input.calendarId);
       if (url === undefined) return { kind: 'refused' };
       url.searchParams.set('showDeleted', 'true');
-      url.searchParams.set('fields', 'accessRole,items(id,etag,status),nextPageToken,nextSyncToken');
+      url.searchParams.set('fields', 'accessRole,items(id,etag,status,created,updated),nextPageToken,nextSyncToken');
       if (input.syncToken !== undefined) url.searchParams.set('syncToken', input.syncToken);
       if (input.pageToken !== undefined) url.searchParams.set('pageToken', input.pageToken);
       try {
