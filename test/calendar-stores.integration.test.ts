@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, inject, it } from 'vitest';
 
 import { createPrismaCalendarChannels } from '../src/adapters/prisma/calendar-channels.js';
+import { createPrismaFleetForgetter } from '../src/adapters/prisma/fleet-forgetter.js';
 import { createPrismaCalendarSubscriptions } from '../src/adapters/prisma/calendar-subscriptions.js';
 import { createPrismaClient, type PrismaClient } from '../src/adapters/prisma/client.js';
 import { migratedDatabase } from './support/database.js';
@@ -64,6 +65,6 @@ it('stages and verifies a channel within its fleet and removes it with the subsc
   await expect(channels.bind(key, { resourceId: 'resource-1', providerCalendarId: 'watched@example.test', expiresAt })).resolves.toBe(true);
   await expect(channels.find({ ...key, fleetId: 'flt_01m4ajt7abh4rypkmdnjene67g' })).resolves.toBeUndefined();
   await expect(channels.find(key)).resolves.toMatchObject({ resourceId: 'resource-1', subscriptionId });
-  await prisma.calendarSubscription.delete({ where: { fleetId_id: { fleetId: FLEET_ID, id: subscriptionId } } });
+  await createPrismaFleetForgetter(prisma).forget(FLEET_ID);
   await expect(channels.find(key)).resolves.toBeUndefined();
 });
