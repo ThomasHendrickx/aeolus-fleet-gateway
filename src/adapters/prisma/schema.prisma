@@ -852,6 +852,7 @@ model CalendarSubscription {
   missedAt        DateTime? @map("missed_at") @db.Timestamptz(3)
   refusal         String?
   pending         CalendarPendingSend[]
+  references      CalendarEventReference[]
 
   @@id([fleetId, id])
   @@unique([fleetId, subscriberShipId, party, calendarId])
@@ -877,4 +878,15 @@ model CalendarPendingSend {
 
   @@id([fleetId, subscriptionId, idempotencyKey])
   @@map("calendar_pending_sends")
+}
+
+model CalendarEventReference {
+  fleetId        String               @map("fleet_id")
+  subscriptionId String               @map("subscription_id") @db.Uuid
+  eventId        String               @map("event_id")
+  version        String
+  subscription   CalendarSubscription @relation(fields: [fleetId, subscriptionId], references: [fleetId, id], onDelete: Cascade)
+
+  @@id([fleetId, subscriptionId, eventId])
+  @@map("calendar_event_references")
 }

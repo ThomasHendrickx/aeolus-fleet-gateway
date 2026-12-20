@@ -13,7 +13,7 @@ const subscription: CalendarSubscription = {
 };
 
 it('records a missed window and rebuilds the baseline after a sync token expires', async () => {
-  const state = { token: subscription.syncToken, missedAt: null as Date | null };
+  const state: { token: string | null; missedAt: Date | null } = { token: subscription.syncToken, missedAt: null };
   const sync = createCalendarSync({
     clock: { now: () => at },
     list: ({ syncToken }) => Promise.resolve(syncToken === 'expired-position' ? { kind: 'invalidSyncToken' } : {
