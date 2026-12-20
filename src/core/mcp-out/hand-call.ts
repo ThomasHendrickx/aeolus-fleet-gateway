@@ -91,10 +91,34 @@ const MCP_CHANNEL = 'mcp';
 /** The reason a call that may have run is not handled, as Needs attention shows it. */
 export const MAY_HAVE_RUN = 'The call may have run; its answer was lost. Check the outside system, then resend or dismiss.';
 
+// The public core package does not export PutMediaRefusal. Mirror its wire codes here.
+type PutMediaRefusal =
+  | 'MEDIA_NOT_AVAILABLE' | 'INVALID_CONTENT_TYPE' | 'INVALID_MEDIA_NAME'
+  | 'INVALID_IDEMPOTENCY_KEY' | 'INVALID_MEDIA_LENGTH' | 'MEDIA_TOO_LARGE'
+  | 'MEDIA_STORAGE_LIMIT' | 'MEDIA_LENGTH_MISMATCH' | 'MEDIA_STORE_UNAVAILABLE'
+  | 'IDEMPOTENCY_KEY_REUSED' | 'MEDIA_TRANSFERS_BUSY' | 'KEY_UNAVAILABLE';
+
+const PUT_REFUSALS = {
+  MEDIA_NOT_AVAILABLE: false,
+  INVALID_CONTENT_TYPE: false,
+  INVALID_MEDIA_NAME: false,
+  INVALID_IDEMPOTENCY_KEY: false,
+  INVALID_MEDIA_LENGTH: false,
+  MEDIA_TOO_LARGE: false,
+  MEDIA_STORAGE_LIMIT: false,
+  MEDIA_LENGTH_MISMATCH: true,
+  MEDIA_STORE_UNAVAILABLE: true,
+  IDEMPOTENCY_KEY_REUSED: false,
+  MEDIA_TRANSFERS_BUSY: true,
+  KEY_UNAVAILABLE: true,
+} satisfies Record<PutMediaRefusal, boolean>;
+
 const RETRYABLE_PUT_REFUSALS = new Set([
-  'UNAVAILABLE', 'SERVICE_UNAVAILABLE', 'INTERNAL_SERVER_ERROR', 'TIMEOUT', 'TOO_MANY_REQUESTS',
-  'MEDIA_STORE_UNAVAILABLE', 'KEY_UNAVAILABLE', 'LEASE_ENDED',
+  ...Object.entries(PUT_REFUSALS).filter(([, shouldRetry]) => shouldRetry).map(([code]) => code),
+  'UNAVAILABLE', 'SERVICE_UNAVAILABLE', 'LEASE_ENDED',
 ]);
+
+const MEDIA_REFUSAL_MESSAGE_MAX_LENGTH = 512;
 
 const AGAIN = { kind: 'again' } as const;
 
@@ -199,7 +223,7 @@ export function createHandCall(deps: {
             if (RETRYABLE_PUT_REFUSALS.has(put.error.code)) {
               return AGAIN;
             }
-            reply = { ...base, payload: JSON.stringify(errorResult(`Could not store tool result media: ${put.error.message.slice(0, 512)}`)) };
+            reply = { ...base, payload: JSON.stringify(errorResult(`Could not store tool result media: ${put.error.message.slice(0, MEDIA_REFUSAL_MESSAGE_MAX_LENGTH)}`)) };
             break;
           }
           media.push(put.value);

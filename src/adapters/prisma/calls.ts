@@ -18,7 +18,7 @@ const replySchema = z.object({
       index: z.number().int().nonnegative(),
       name: z.string(),
       contentType: z.string(),
-      data: z.string(),
+      data: z.string().optional(),
       encoding: z.enum(['base64', 'utf8']),
       mediaId: idSchema('media').optional(),
     })),
@@ -29,13 +29,28 @@ const jsonObjectSchema = z.record(z.string(), z.json());
 
 const stateSchema = z.enum(['calling', 'notSent', 'answered', 'sent', 'mayHaveRun', 'done']);
 
-function readCall(row: { deliveryId: string; fleetId: string; party: string; state: string; reply: unknown }): Call {
+const MEDIA_PLAN_TRANSACTION_TIMEOUT_MS = 120_000;
+
+function readCall(row: { deliveryId: string; fleetId: string; party: string; state: string; reply: unknown; media?: readonly { ordinal: number; data: string }[] }): Call {
+  const reply = row.reply === null ? null : replySchema.parse(row.reply);
+  const plan = reply?.uploadPlan;
+  const files = new Map(row.media?.map(({ ordinal, data }) => [ordinal, data]));
+  const uploadPlan = plan && {
+    ...plan,
+    attachments: plan.attachments.map(({ data, ...file }, ordinal) => {
+      const staged = files.get(ordinal) ?? data;
+      if (staged === undefined && file.mediaId === undefined) {
+        throw new Error('The saved tool result is missing staged media');
+      }
+      return { ...file, data: staged ?? '' };
+    }),
+  };
   return {
     deliveryId: idSchema('delivery').parse(row.deliveryId),
     fleetId: idSchema('fleet').parse(row.fleetId),
     party: row.party,
     state: stateSchema.parse(row.state),
-    reply: row.reply === null ? null : replySchema.parse(row.reply),
+    reply: reply && (uploadPlan === undefined ? replySchema.omit({ uploadPlan: true }).parse(reply) : { ...reply, uploadPlan }),
   };
 }
 
@@ -43,7 +58,7 @@ function readCall(row: { deliveryId: string; fleetId: string; party: string; sta
 export function createPrismaCalls(db: Db): CallStore {
   return {
     find: async (deliveryId) => {
-      const row = await db.call.findUnique({ where: { deliveryId } });
+      const row = await db.call.findUnique({ where: { deliveryId }, include: { media: { select: { ordinal: true, data: true } } } });
       if (!row) {
         return undefined;
       }
@@ -58,8 +73,24 @@ export function createPrismaCalls(db: Db): CallStore {
       return rows.map(readCall);
     },
     save: async (call) => {
-      const columns = { fleetId: call.fleetId, party: call.party, state: call.state, reply: call.reply === null ? Prisma.DbNull : jsonObjectSchema.parse(call.reply) };
-      await db.call.upsert({ where: { deliveryId: call.deliveryId }, create: { deliveryId: call.deliveryId, ...columns }, update: columns });
+      const plan = call.reply?.uploadPlan;
+      const attachments = plan?.attachments.map(({ data, ...file }, ordinal) => ({ data, file, ordinal })) ?? [];
+      const reply = plan
+        ? { ...call.reply, uploadPlan: { ...plan, attachments: attachments.map(({ file }) => file) } }
+        : call.reply;
+      const columns = { fleetId: call.fleetId, party: call.party, state: call.state, reply: reply === null ? Prisma.DbNull : jsonObjectSchema.parse(reply) };
+      await db.$transaction(async (transaction) => {
+        await transaction.call.upsert({ where: { deliveryId: call.deliveryId }, create: { deliveryId: call.deliveryId, ...columns }, update: columns });
+        const pending = attachments.filter(({ file }) => file.mediaId === undefined);
+        await transaction.callMedia.deleteMany({ where: { fleetId: call.fleetId, deliveryId: call.deliveryId, ordinal: { notIn: pending.map(({ ordinal }) => ordinal) } } });
+        if (pending.length > 0) {
+          const scope = { fleetId: call.fleetId, deliveryId: call.deliveryId };
+          const staged = new Set((await transaction.callMedia.findMany({ where: scope, select: { ordinal: true } })).map(({ ordinal }) => ordinal));
+          for (const { ordinal, data } of pending.filter((file) => !staged.has(file.ordinal))) {
+            await transaction.callMedia.create({ data: { ...scope, ordinal, data } });
+          }
+        }
+      }, { timeout: MEDIA_PLAN_TRANSACTION_TIMEOUT_MS });
     },
   };
 }

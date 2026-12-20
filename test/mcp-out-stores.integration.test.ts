@@ -5,11 +5,15 @@ import { lookupShip } from './support/ship.js';
 import { createRestFleetDoor } from '../src/adapters/fleet/rest-fleet-door.js';
 import { createPrismaClient, type PrismaClient } from '../src/adapters/prisma/client.js';
 import { createPrismaFleetForgetter } from '../src/adapters/prisma/fleet-forgetter.js';
+import { createHandCall } from '../src/core/mcp-out/hand-call.js';
 import { createPrismaCalls } from '../src/adapters/prisma/calls.js';
 import { createPrismaToolMarks } from '../src/adapters/prisma/tool-marks.js';
 import { statementOf } from '../src/core/mcp-out/statement.js';
 import { NO_SCOPE_REQUIREMENTS } from '../src/core/parties/scope-requirements.js';
 import { commission, register, signIn } from './support/argo.js';
+import { aPushedDelivery, fakeMcpServers, fakeProxyShipCrew, memoryToolMarks } from './support/mcp-out-fakes.js';
+import { anAttioParty } from './support/party-grant-fakes.js';
+import { memoryPartyStore, memoryScopeRequirements } from './support/party-fakes.js';
 import { migratedDatabase } from './support/database.js';
 import { startFleetServer, type FleetServer } from './support/fleet-server.js';
 
@@ -121,18 +125,40 @@ describe("the gateway's calls in Postgres", () => {
     await expect(createPrismaCalls(prisma).find(call.deliveryId)).resolves.toEqual({ ...call, reply: final });
   });
 
-  it('keeps the answered upload plan for ten files of 25 MB each', async () => {
-    const deliveryId = 'dlv_01m3tbfspe96yf1rnr4ank9d07';
+  it('recovers ten files of 25 MB each without calling the tool again', async () => {
+    const delivery = aPushedDelivery({ deliveryId: 'dlv_01m3tbfspe96yf1rnr4ank9d07' });
+    const party = anAttioParty({ fleetId: FLEET, name: 'crm', credential: { kind: 'none' } });
     const data = `${'YWFh'.repeat(8_738_133)}YQ==`;
-    const content = Array.from({ length: 10 }, () => null);
-    const attachments = content.map((_, index) => ({ index, name: `part-${String(index + 1)}`, contentType: 'image/png', data, encoding: 'base64' as const }));
-    const reply = { ...REPLY, payload: '', uploadPlan: { result: { content, isError: false }, attachments } };
+    const content = Array.from({ length: 10 }, () => ({ type: 'image', data, mimeType: 'image/png' }));
+    const servers = fakeMcpServers();
+    servers.state.outcome = { kind: 'answered', result: { content, isError: false } };
+    const crew = fakeProxyShipCrew();
+    const marks = memoryToolMarks();
+    await marks.mark(FLEET, { party: party.name, tool: 'list_deals', isRepeatable: true });
+    const hand = () => createHandCall({
+      calls: createPrismaCalls(prisma),
+      crew,
+      servers,
+      marks,
+      parties: memoryPartyStore(),
+      requirements: memoryScopeRequirements(),
+      checkScopes: () => Promise.resolve({ kind: 'holds' }),
+      grantCalls: {
+        grantOf: () => Promise.resolve({ kind: 'unread' }),
+        callUnder: () => Promise.resolve({ kind: 'unanswered', reason: 'No grant' }),
+      },
+      timeoutMs: 1_000,
+    });
+    crew.state.putRefusal = () => ({ code: 'UNAVAILABLE', message: 'No put response' });
 
-    await createPrismaCalls(prisma).save({ deliveryId, fleetId: FLEET, party: 'crm', state: 'answered', reply });
-    const recovered = await createPrismaCalls(prisma).find(deliveryId);
+    await expect(hand()({ party, delivery })).resolves.toEqual({ kind: 'again' });
+    crew.state.putRefusal = undefined;
+    await expect(hand()({ party, delivery: { ...delivery, state: 'handed', handOverNumber: 1 } })).resolves.toEqual({ kind: 'handled' });
 
-    expect(recovered?.state).toBe('answered');
-    expect(recovered?.reply?.uploadPlan?.attachments.map((file) => file.data === data)).toEqual(content.map(() => true));
+    expect(servers.called).toHaveLength(1);
+    expect(crew.sent()[0]?.media).toHaveLength(10);
+    expect([...crew.media.values()].every((file) => file.data === data)).toBe(true);
+    expect(await prisma.callMedia.count({ where: { fleetId: FLEET, deliveryId: delivery.deliveryId } })).toBe(0);
   }, 120_000);
 
   it('finds pending handled reports only for the current fleet and party', async () => {
