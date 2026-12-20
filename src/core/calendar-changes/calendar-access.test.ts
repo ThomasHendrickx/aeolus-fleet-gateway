@@ -7,7 +7,7 @@ import { createCalendarAccess } from './calendar-access.js';
 
 const now = new Date('2026-12-20T12:00:00Z');
 const expiry = new Date('2026-12-20T12:05:00Z');
-const subscription = { fleetId: FLEET_ID, party: 'calendar', subscriberShipId: SHIP_ID };
+const subscription = { fleetId: FLEET_ID, party: 'calendar', calendarId: 'watched', subscriberShipId: SHIP_ID };
 const grant = aPartyGrant({ accessTokenEndsAt: expiry });
 const authority = {
   kind: 'authorized' as const, grant, client: ATTIO_CLIENT, personShipId: grant.personShipId,

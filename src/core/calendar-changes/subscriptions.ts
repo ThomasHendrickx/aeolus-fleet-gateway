@@ -1,3 +1,4 @@
+import type { CalendarSubscriptionId } from './calendar-ids.js';
 import type { FleetId, ShipId } from '@aeolus-fleet/common';
 
 export interface CalendarSubscriptionKey {
@@ -7,9 +8,9 @@ export interface CalendarSubscriptionKey {
   readonly calendarId: string;
 }
 
-export interface CalendarSubscriptionId {
+export interface CalendarSubscriptionAddress {
   readonly fleetId: FleetId;
-  readonly id: string;
+  readonly id: CalendarSubscriptionId;
 }
 
 export interface CalendarGrantBinding {
@@ -18,7 +19,7 @@ export interface CalendarGrantBinding {
   readonly signedInAt: Date;
 }
 
-export interface CalendarSubscription extends CalendarSubscriptionKey, CalendarSubscriptionId {
+export interface CalendarSubscription extends CalendarSubscriptionKey, CalendarSubscriptionAddress {
   readonly binding: CalendarGrantBinding;
   readonly syncToken: string | null;
   readonly nextCheckAt: Date;
@@ -42,17 +43,17 @@ export interface CalendarReference {
 }
 
 export interface CalendarSubscriptions {
-  add(input: CalendarSubscriptionKey & CalendarSubscriptionId & { binding: CalendarGrantBinding; nextCheckAt: Date }): Promise<void>;
+  add(input: CalendarSubscriptionKey & CalendarSubscriptionAddress & { binding: CalendarGrantBinding; nextCheckAt: Date }): Promise<void>;
   find(key: CalendarSubscriptionKey): Promise<CalendarSubscription | undefined>;
-  get(id: CalendarSubscriptionId): Promise<CalendarSubscription | undefined>;
-  remove(id: CalendarSubscriptionId): Promise<void>;
-  schedule(id: CalendarSubscriptionId, at: Date): Promise<void>;
-  due(fleetId: FleetId, input: { at: Date; limit: number }): Promise<CalendarSubscriptionId[]>;
-  locked<T>(id: CalendarSubscriptionId, run: () => Promise<T>): Promise<T | undefined>;
-  pending(id: CalendarSubscriptionId): Promise<readonly PendingCalendarSend[]>;
-  accept(id: CalendarSubscriptionId, idempotencyKey: string): Promise<void>;
-  refuse(id: CalendarSubscriptionId, reason: string): Promise<void>;
-  reset(id: CalendarSubscriptionId, change: { from: string; at: Date; reason: string }): Promise<boolean>;
-  known(id: CalendarSubscriptionId, eventIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
-  advance(id: CalendarSubscriptionId, change: { from: string | null; to: string; pending: readonly PendingCalendarSend[]; references?: readonly CalendarReference[]; at: Date; syncedAt: Date }): Promise<boolean>;
+  get(id: CalendarSubscriptionAddress): Promise<CalendarSubscription | undefined>;
+  remove(id: CalendarSubscriptionAddress): Promise<void>;
+  schedule(id: CalendarSubscriptionAddress, at: Date): Promise<void>;
+  due(fleetId: FleetId, input: { at: Date; limit: number }): Promise<CalendarSubscriptionAddress[]>;
+  locked<T>(id: CalendarSubscriptionAddress, run: () => Promise<T>): Promise<T | undefined>;
+  pending(id: CalendarSubscriptionAddress): Promise<readonly PendingCalendarSend[]>;
+  accept(id: CalendarSubscriptionAddress, idempotencyKey: string): Promise<void>;
+  refuse(id: CalendarSubscriptionAddress, reason: string): Promise<void>;
+  reset(id: CalendarSubscriptionAddress, change: { from: string; at: Date; reason: string }): Promise<boolean>;
+  known(id: CalendarSubscriptionAddress, eventIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
+  advance(id: CalendarSubscriptionAddress, change: { from: string | null; to: string; pending: readonly PendingCalendarSend[]; references?: readonly CalendarReference[]; at: Date; syncedAt: Date }): Promise<boolean>;
 }

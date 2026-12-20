@@ -1,3 +1,4 @@
+import { calendarChannelIdSchema, calendarSubscriptionIdSchema } from '../src/core/calendar-changes/calendar-ids.js';
 import { afterAll, beforeAll, expect, inject, it } from 'vitest';
 
 import { createPrismaCalendarChannels } from '../src/adapters/prisma/calendar-channels.js';
@@ -22,7 +23,7 @@ it('recovers the provider position and pending sends as one committed change aft
   const subscriptions = createPrismaCalendarSubscriptions(prisma);
   const scope = { fleetId: FLEET_ID, subscriberShipId: SHIP_ID, party: 'calendar', calendarId: 'calendar@example.test' };
   const signedInAt = new Date('2026-12-20T12:00:00Z');
-  const id = 'a72e56cb-9fac-43a8-b823-dff913292fb1';
+  const id = calendarSubscriptionIdSchema.parse('a72e56cb-9fac-43a8-b823-dff913292fb1');
   const binding = { personShipId: MATHILDE_SHIP_ID, proxyShipId: SHIP_ID, signedInAt };
   const pending = { calendarId: scope.calendarId, idempotencyKey: 'calendar-change-1', eventId: 'event-1', kind: 'updated' as const };
 
@@ -51,8 +52,8 @@ it('recovers the provider position and pending sends as one committed change aft
 it('stages and verifies a channel within its fleet and removes it with the subscription', async () => {
   const subscriptions = createPrismaCalendarSubscriptions(prisma);
   const channels = createPrismaCalendarChannels(prisma);
-  const subscriptionId = '207b874a-624e-48f0-b706-78ec149a20ee';
-  const channelId = 'ef452894-fdeb-4b24-bdd8-6261837d2115';
+  const subscriptionId = calendarSubscriptionIdSchema.parse('207b874a-624e-48f0-b706-78ec149a20ee');
+  const channelId = calendarChannelIdSchema.parse('ef452894-fdeb-4b24-bdd8-6261837d2115');
   const now = new Date('2026-12-20T12:00:00Z');
   const expiresAt = new Date('2026-12-20T13:00:00Z');
   const key = { fleetId: FLEET_ID, id: channelId };
@@ -68,4 +69,25 @@ it('stages and verifies a channel within its fleet and removes it with the subsc
   await expect(channels.find(key)).resolves.toMatchObject({ resourceId: 'resource-1', subscriptionId });
   await createPrismaFleetForgetter(prisma).forget(FLEET_ID);
   await expect(channels.find(key)).resolves.toBeUndefined();
+});
+
+it('selects only due subscriptions in the fleet and clears pending work on definite refusal', async () => {
+  const subscriptions = createPrismaCalendarSubscriptions(prisma);
+  const scope = { fleetId: FLEET_ID, subscriberShipId: SHIP_ID, party: 'calendar', calendarId: 'due@example.test' };
+  const id = calendarSubscriptionIdSchema.parse('f8021e07-a324-42da-a287-b915784d12d3');
+  const key = { fleetId: FLEET_ID, id };
+  const now = new Date('2026-12-20T15:00:00Z');
+  const binding = { personShipId: MATHILDE_SHIP_ID, proxyShipId: SHIP_ID, signedInAt: now };
+  await subscriptions.add({ ...scope, id, binding, nextCheckAt: now });
+  await subscriptions.advance(key, {
+    from: null, to: 'position', at: now, syncedAt: now,
+    pending: [{ calendarId: scope.calendarId, idempotencyKey: 'terminal', eventId: 'event-1', kind: 'updated' }],
+  });
+
+  await expect(subscriptions.due(FLEET_ID, { at: now, limit: 1 })).resolves.toEqual([key]);
+  await expect(subscriptions.due('flt_01m4ajt7abh4rypkmdnjene67g', { at: now, limit: 1 })).resolves.toEqual([]);
+  await subscriptions.refuse(key, 'NOT_REACHABLE');
+  await expect(subscriptions.get(key)).resolves.toMatchObject({ refusal: 'NOT_REACHABLE' });
+  await expect(subscriptions.pending(key)).resolves.toEqual([]);
+  await expect(subscriptions.due(FLEET_ID, { at: now, limit: 1 })).resolves.toEqual([]);
 });

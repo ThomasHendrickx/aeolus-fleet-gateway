@@ -1,3 +1,4 @@
+import { calendarChannelIdSchema } from '../../core/calendar-changes/calendar-ids.js';
 import { idSchema } from '@aeolus-fleet/common';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -9,7 +10,7 @@ import type { createCalendarService } from '../../core/calendar-changes/calendar
 const CALENDAR_WEBHOOK = '/webhooks/calendar';
 const subscription = z.strictObject({ party: z.string().min(1).max(128), calendarId: z.string().min(1).max(1024) });
 const headers = z.object({
-  'x-goog-channel-id': z.uuid(),
+  'x-goog-channel-id': calendarChannelIdSchema,
   'x-goog-channel-token': z.string().min(1).max(256),
   'x-goog-resource-id': z.string().min(1).max(1024),
 });

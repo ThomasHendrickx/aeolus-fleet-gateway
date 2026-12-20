@@ -1,7 +1,8 @@
+import type { CalendarChannelId, CalendarSubscriptionId } from './calendar-ids.js';
 /** Coordinate the provider watch, durable cursor, and fleet send for each subscription. */
 import type { Clock } from '../shared/clock.js';
 import type { CalendarChannel, CalendarChannels } from './calendar-channels.js';
-import type { CalendarGrantBinding, CalendarSubscription, CalendarSubscriptionId, CalendarSubscriptionKey, CalendarSubscriptions } from './subscriptions.js';
+import type { CalendarGrantBinding, CalendarSubscription, CalendarSubscriptionAddress, CalendarSubscriptionKey, CalendarSubscriptions } from './subscriptions.js';
 
 type Unsuccessful = { kind: 'refused' } | { kind: 'unavailable' };
 type Authority = { kind: 'authorized'; binding: CalendarGrantBinding; accessToken: string } | Unsuccessful;
@@ -15,7 +16,8 @@ const RETRY_AFTER_MS = 30_000;
 export function createCalendarService(deps: {
   callbackUrl: string;
   clock: Clock;
-  newId: () => string;
+  newChannelId: () => CalendarChannelId;
+  newSubscriptionId: () => CalendarSubscriptionId;
   newVerification: () => string;
   hash: (text: string) => string;
   authorize: (key: CalendarSubscriptionKey & { binding?: CalendarGrantBinding }) => Promise<Authority>;
@@ -39,7 +41,7 @@ export function createCalendarService(deps: {
 
   async function watch(subscription: CalendarSubscription, accessToken: string): Promise<Watch> {
     const { fleetId, id: subscriptionId, calendarId } = subscription;
-    const id = deps.newId();
+    const id = deps.newChannelId();
     const verification = deps.newVerification();
     await deps.channels.stage({ fleetId, id, subscriptionId, verificationHash: deps.hash(verification), resourceId: null, providerCalendarId: null, expiresAt: after(STAGING_MS) });
     const answer = await deps.provider.watch({
@@ -52,7 +54,7 @@ export function createCalendarService(deps: {
     return { kind: 'unavailable' };
   }
 
-  async function reconcile(id: CalendarSubscriptionId): Promise<Reconciled> {
+  async function reconcile(id: CalendarSubscriptionAddress): Promise<Reconciled> {
     return await deps.subscriptions.locked(id, async (): Promise<Reconciled> => {
       const subscription = await deps.subscriptions.get(id);
       if (subscription === undefined) return 'accepted';
@@ -96,7 +98,7 @@ export function createCalendarService(deps: {
     async subscribe(key: CalendarSubscriptionKey): Promise<Reconciled> {
       const authority = await deps.authorize(key);
       if (authority.kind !== 'authorized') return authority.kind;
-      await deps.subscriptions.add({ ...key, id: deps.newId(), binding: authority.binding, nextCheckAt: deps.clock.now() });
+      await deps.subscriptions.add({ ...key, id: deps.newSubscriptionId(), binding: authority.binding, nextCheckAt: deps.clock.now() });
       const stored = await deps.subscriptions.find(key);
       return stored === undefined ? 'unavailable' : reconcile({ fleetId: stored.fleetId, id: stored.id });
     },

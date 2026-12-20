@@ -2,32 +2,51 @@ import Fastify from 'fastify';
 import { afterAll, beforeAll, expect, inject, it } from 'vitest';
 import { z } from 'zod';
 
+import { createRestFleetDoor } from '../src/adapters/fleet/rest-fleet-door.js';
 import { createCalendarApi } from '../src/adapters/google-calendar/calendar-api.js';
 import { createPrismaClient, type PrismaClient } from '../src/adapters/prisma/client.js';
 import { setupCalendarChanges } from '../src/calendar-changes.js';
 import { err, ok } from '../src/core/shared/result.js';
 import { migratedDatabase } from './support/database.js';
-import { FLEET_ID, SHIP_ID } from './support/fleet-fakes.js';
-import { aPartyGrant, ATTIO_CLIENT, JORIS_SHIP_ID, MATHILDE_SHIP_ID } from './support/party-grant-fakes.js';
+import { commission, register, signIn } from './support/argo.js';
+import { startFleetServer, type FleetServer } from './support/fleet-server.js';
+import { receiveOne, receiveAnyMore } from './support/ship.js';
+import { aPartyGrant, ATTIO_CLIENT, MATHILDE_SHIP_ID } from './support/party-grant-fakes.js';
 
-const now = new Date('2026-12-20T14:00:00Z');
+const start = new Date('2026-12-20T14:00:00Z');
 const registration = z.object({ id: z.uuid(), token: z.string() });
-const proxy = MATHILDE_SHIP_ID;
 let prisma: PrismaClient;
 
-beforeAll(async () => { prisma = createPrismaClient(await migratedDatabase(inject('postgresUrl'))); });
-afterAll(async () => { await prisma.$disconnect(); });
+let fleet: FleetServer;
+beforeAll(async () => {
+  prisma = createPrismaClient(await migratedDatabase(inject('postgresUrl')));
+  fleet = await startFleetServer(inject('fleetTemplateUrl'));
+});
+afterAll(async () => { await fleet.stop(); await prisma.$disconnect(); });
 
-it('delivers only to the matching subscriber and retries an outstanding send after core recovers', async () => {
-  const app = Fastify();
+it('keeps one fleet message through a lost reply, gateway restart, overlapping channels and matching filters', async () => {
+  const door = createRestFleetDoor(fleet.url);
+  const cookie = await signIn(fleet);
+  const first = await commission(fleet, { cookie, ship: { name: 'first-sub', type: 'agent' } });
+  const second = await commission(fleet, { cookie, ship: { name: 'second-sub', type: 'agent' } });
+  const proxy = await commission(fleet, { cookie, ship: { name: 'calendar-proxy', type: 'gateway', kind: 'app' } });
+  const [firstToken, secondToken, proxyToken] = await Promise.all([register(fleet, first), register(fleet, second), register(fleet, proxy)]);
+  const who = await door.whoami(firstToken);
+  if (!who.isOk) throw new Error('Expected the commissioned subscriber');
+  const { fleetId } = who.value;
+  let app = Fastify();
+  let now = start;
   const watches = new Map<string, z.infer<typeof registration>>();
   let isCoreAvailable = false;
-  const fleetMessages = new Map<string, { to: string; payload: string }>();
+  let shouldLoseReply = false;
+  const attempted: string[] = [];
+  const storedIds: string[] = [];
   const provider = createCalendarApi((url, input) => {
-    const calendar = url.pathname.includes('/one/events') ? 'one' : 'two';
+    const filter = url.pathname.split('/')[4] ?? 'two';
+    const calendar = filter === 'primary' ? 'one' : filter;
     if (url.pathname.endsWith('/watch')) {
       const watch = registration.parse(JSON.parse(typeof input.body === 'string' ? input.body : ''));
-      watches.set(calendar, watch);
+      watches.set(filter, watch);
       return Promise.resolve(Response.json({
         id: watch.id, resourceId: `${calendar}-resource`,
         resourceUri: `https://www.googleapis.com/calendar/v3/calendars/${calendar}/events`,
@@ -42,48 +61,75 @@ it('delivers only to the matching subscriber and retries an outstanding send aft
       nextSyncToken: isBaseline ? 'baseline' : 'position-2',
     }));
   });
-  const worker = setupCalendarChanges({
+  const mount = () => setupCalendarChanges({
     server: app, db: prisma, publicUrl: 'https://gateway.example.test', clock: { now: () => now }, provider,
     connections: { connected: () => Promise.resolve([]) },
     authenticate: ({ crewToken }) => Promise.resolve(ok({
-      kind: 'ship', fleetId: FLEET_ID, shipId: crewToken === 'first-sub' ? SHIP_ID : JORIS_SHIP_ID, scopes: [],
+      kind: 'ship', fleetId, shipId: crewToken === firstToken ? first.shipId : second.shipId, scopes: [],
     })),
     authorityOf: () => Promise.resolve({
-      kind: 'authorized', personShipId: MATHILDE_SHIP_ID, signedInAt: now, proxyShipId: proxy, proxyCrewToken: 'calendar-proxy',
-      grant: aPartyGrant({ party: 'calendar', signedInAt: now, accessTokenEndsAt: null }), client: ATTIO_CLIENT,
+      kind: 'authorized', personShipId: MATHILDE_SHIP_ID, signedInAt: start, proxyShipId: proxy.shipId, proxyCrewToken: proxyToken,
+      grant: aPartyGrant({ party: 'calendar', signedInAt: start, accessTokenEndsAt: null }), client: ATTIO_CLIENT,
     }),
     refreshGrant: () => Promise.resolve(err({ kind: 'noRefreshToken' })),
     sender: {
-      send: (credential, change) => {
-        expect(credential).toBe('calendar-proxy');
-        if (!isCoreAvailable) return Promise.resolve(err({ code: 'UNAVAILABLE', message: 'Core unavailable' }));
-        fleetMessages.set(change.idempotencyKey, { to: change.to, payload: change.payload });
-        return Promise.resolve(ok({ messageId: 'msg_01m3tbfspe96yf1rnr4ank9arg' }));
+      send: async (credential, change) => {
+        expect(credential === proxyToken).toBe(true);
+        if (!isCoreAvailable) return err({ code: 'UNAVAILABLE', message: 'Core unavailable' });
+        attempted.push(change.idempotencyKey);
+        const accepted = await door.send(credential, change);
+        if (accepted.isOk) storedIds.push(accepted.value.messageId);
+        if (shouldLoseReply && accepted.isOk) return err({ code: 'UNAVAILABLE', message: 'Send stored, reply lost' });
+        return accepted;
       },
     },
   });
+  let worker = mount();
   async function subscribe(calendarId: string, credential: string) {
     return app.inject({ method: 'POST', url: '/api/v1/calendar/subscribe', headers: { authorization: `Bearer ${credential}` }, payload: { party: 'calendar', calendarId } });
   }
-  async function notify() {
-    const watch = registration.parse(watches.get('one'));
+  async function notify(watch = registration.parse(watches.get('one'))) {
     return app.inject({
-      method: 'POST', url: `/webhooks/calendar/${FLEET_ID}`,
+      method: 'POST', url: `/webhooks/calendar/${fleetId}`,
       headers: { 'x-goog-channel-id': watch.id, 'x-goog-channel-token': watch.token, 'x-goog-resource-id': 'one-resource' },
     });
   }
 
   try {
-    expect((await subscribe('one', 'first-sub')).statusCode).toBe(204);
-    expect((await subscribe('two', 'second-sub')).statusCode).toBe(204);
+    expect((await subscribe('one', firstToken)).statusCode).toBe(204);
+    expect((await subscribe('two', secondToken)).statusCode).toBe(204);
+    expect((await subscribe('primary', firstToken)).statusCode).toBe(204);
     expect((await notify()).statusCode).toBe(503);
-    expect(fleetMessages.size).toBe(0);
+    expect(storedIds).toHaveLength(0);
     isCoreAvailable = true;
-    expect((await notify()).statusCode).toBe(204);
-    expect((await notify()).statusCode).toBe(204);
-    expect([...fleetMessages.values()]).toEqual([{ to: SHIP_ID, payload: JSON.stringify({ calendarId: 'one', eventId: 'event-1', kind: 'updated' }) }]);
+    shouldLoseReply = true;
+    expect((await notify()).statusCode).toBe(503);
+    expect(storedIds).toHaveLength(1);
+
+    await worker.stop();
+    await app.close();
+    app = Fastify();
+    worker = mount();
+    shouldLoseReply = false;
+    const old = registration.parse(watches.get('one'));
+    now = new Date(start.getTime() + 56 * 60_000);
+    expect((await notify(old)).statusCode).toBe(204);
+    const renewed = registration.parse(watches.get('one'));
+    expect(renewed.id).not.toBe(old.id);
+    expect((await notify(old)).statusCode).toBe(404);
+    expect((await notify(renewed)).statusCode).toBe(204);
+    expect((await notify(registration.parse(watches.get('primary')))).statusCode).toBe(204);
+    expect(attempted).toHaveLength(3);
+    expect(new Set(attempted).size).toBe(1);
+    expect(storedIds).toHaveLength(3);
+    expect(new Set(storedIds).size).toBe(1);
+    await expect(receiveOne(fleet, firstToken)).resolves.toMatchObject({
+      senderShipId: proxy.shipId, payload: JSON.stringify({ calendarId: 'one', eventId: 'event-1', kind: 'updated' }),
+    });
+    await expect(receiveAnyMore(fleet, firstToken)).resolves.toBeUndefined();
+    await expect(receiveAnyMore(fleet, secondToken)).resolves.toBeUndefined();
     expect((await app.inject({
-      method: 'POST', url: '/api/v1/calendar/unsubscribe', headers: { authorization: 'Bearer first-sub' }, payload: { party: 'calendar', calendarId: 'one' },
+      method: 'POST', url: '/api/v1/calendar/unsubscribe', headers: { authorization: `Bearer ${firstToken}` }, payload: { party: 'calendar', calendarId: 'one' },
     })).statusCode).toBe(204);
     expect((await notify()).statusCode).toBe(404);
   } finally {

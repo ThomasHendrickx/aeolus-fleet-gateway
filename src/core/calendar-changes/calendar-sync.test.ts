@@ -1,3 +1,4 @@
+import { calendarSubscriptionIdSchema } from './calendar-ids.js';
 import { expect, it } from 'vitest';
 
 import { FLEET_ID, SHIP_ID } from '../../../test/support/fleet-fakes.js';
@@ -7,7 +8,7 @@ import type { CalendarSubscription } from './subscriptions.js';
 
 const at = new Date('2026-12-20T12:00:00Z');
 const subscription: CalendarSubscription = {
-  id: 'a72e56cb-9fac-43a8-b823-dff913292fb1', fleetId: FLEET_ID, subscriberShipId: SHIP_ID, party: 'calendar',
+  id: calendarSubscriptionIdSchema.parse('a72e56cb-9fac-43a8-b823-dff913292fb1'), fleetId: FLEET_ID, subscriberShipId: SHIP_ID, party: 'calendar',
   calendarId: 'calendar@example.test', binding: { personShipId: MATHILDE_SHIP_ID, proxyShipId: SHIP_ID, signedInAt: at },
   syncToken: 'expired-position', nextCheckAt: at, syncedAt: null, missedSince: null, missedReason: null, missedAt: null, refusal: null,
 };

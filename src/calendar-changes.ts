@@ -1,3 +1,4 @@
+import { calendarChannelIdSchema, calendarSubscriptionIdSchema } from './core/calendar-changes/calendar-ids.js';
 /** Compose Calendar subscriptions with the gateway's existing proxy and sign-in services. */
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 
@@ -46,7 +47,8 @@ export function setupCalendarChanges(deps: {
   const callbackUrl = `${deps.publicUrl.replace(/\/$/u, '')}/webhooks/calendar`;
   const authorize = createCalendarAccess(deps);
   const service = createCalendarService({
-    callbackUrl, clock: deps.clock, newId: randomUUID, newVerification: () => randomBytes(VERIFICATION_BYTES).toString('base64url'),
+    callbackUrl, clock: deps.clock, newChannelId: () => calendarChannelIdSchema.parse(randomUUID()),
+    newSubscriptionId: () => calendarSubscriptionIdSchema.parse(randomUUID()), newVerification: () => randomBytes(VERIFICATION_BYTES).toString('base64url'),
     hash, authorize, subscriptions, channels, provider,
     sync: createCalendarSync({ clock: deps.clock, list: (input) => provider.list(input), subscriptions, hash }),
     deliver: createDeliverCalendarChanges({ subscriptions, sender: deps.sender, authorize: deps.authorityOf }),

@@ -1,3 +1,4 @@
+import { calendarSubscriptionIdSchema } from '../../core/calendar-changes/calendar-ids.js';
 import { idSchema } from '@aeolus-fleet/common';
 
 import type { CalendarSubscription, CalendarSubscriptions } from '../../core/calendar-changes/subscriptions.js';
@@ -10,7 +11,7 @@ function subscriptionOf(row: StoredCalendarSubscription | null): CalendarSubscri
   if (row === null) return undefined;
   const { fleetId, subscriberShipId, personShipId, proxyShipId, signedInAt, ...subscription } = row;
   return {
-    ...subscription, fleetId: idSchema('fleet').parse(fleetId), subscriberShipId: idSchema('ship').parse(subscriberShipId),
+    ...subscription, id: calendarSubscriptionIdSchema.parse(subscription.id), fleetId: idSchema('fleet').parse(fleetId), subscriberShipId: idSchema('ship').parse(subscriberShipId),
     binding: { personShipId: idSchema('ship').parse(personShipId), proxyShipId: idSchema('ship').parse(proxyShipId), signedInAt },
   };
 }
@@ -31,7 +32,7 @@ export function createPrismaCalendarSubscriptions(db: PrismaClient): CalendarSub
         where: { fleetId, refusal: null, nextCheckAt: { lte: at } },
         select: { id: true }, orderBy: { nextCheckAt: 'asc' }, take: limit,
       });
-      return rows.map(({ id }) => ({ fleetId, id }));
+      return rows.map(({ id }) => ({ fleetId, id: calendarSubscriptionIdSchema.parse(id) }));
     },
     locked: (id, run) => db.$transaction(async (tx) => {
       const [lock] = await tx.$queryRaw<{ isTaken: boolean }[]>`

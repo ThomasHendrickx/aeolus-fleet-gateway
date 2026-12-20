@@ -1,6 +1,6 @@
 /** Deliver persisted references only while their subscription still authorizes delivery. */
 import type { CallSender } from '../mcp-in/ports.js';
-import type { CalendarSubscription, CalendarSubscriptionId, CalendarSubscriptions } from './subscriptions.js';
+import type { CalendarSubscription, CalendarSubscriptionAddress, CalendarSubscriptions } from './subscriptions.js';
 
 type DeliveryAuthority =
   | { kind: 'authorized'; proxyCrewToken: string }
@@ -18,7 +18,7 @@ export function createDeliverCalendarChanges(deps: {
   sender: CallSender;
 }) {
   return async (subscription: CalendarSubscription): Promise<DeliveryOutcome> => {
-    const id: CalendarSubscriptionId = { fleetId: subscription.fleetId, id: subscription.id };
+    const id: CalendarSubscriptionAddress = { fleetId: subscription.fleetId, id: subscription.id };
     for (const change of await deps.subscriptions.pending(id)) {
       const current = await deps.subscriptions.find(subscription);
       if (current?.id !== subscription.id || current.refusal !== null) return 'accepted';

@@ -1,11 +1,15 @@
+import type { CalendarChannelId, CalendarSubscriptionId } from './calendar-ids.js';
 import type { FleetId } from '@aeolus-fleet/common';
 
-import type { CalendarSubscriptionId } from './subscriptions.js';
+import type { CalendarSubscriptionAddress } from './subscriptions.js';
 
-export interface CalendarChannel {
+export interface CalendarChannelAddress {
   readonly fleetId: FleetId;
-  readonly id: string;
-  readonly subscriptionId: string;
+  readonly id: CalendarChannelId;
+}
+
+export interface CalendarChannel extends CalendarChannelAddress {
+  readonly subscriptionId: CalendarSubscriptionId;
   readonly verificationHash: string;
   readonly providerCalendarId: string | null;
   readonly resourceId: string | null;
@@ -13,9 +17,9 @@ export interface CalendarChannel {
 }
 
 export interface CalendarChannels {
-  find(id: CalendarSubscriptionId): Promise<CalendarChannel | undefined>;
-  forSubscription(id: CalendarSubscriptionId): Promise<readonly CalendarChannel[]>;
+  find(id: CalendarChannelAddress): Promise<CalendarChannel | undefined>;
+  forSubscription(id: CalendarSubscriptionAddress): Promise<readonly CalendarChannel[]>;
   stage(channel: CalendarChannel): Promise<void>;
-  bind(id: CalendarSubscriptionId, binding: { resourceId: string; providerCalendarId: string; expiresAt: Date }): Promise<boolean>;
-  remove(id: CalendarSubscriptionId): Promise<void>;
+  bind(id: CalendarChannelAddress, binding: { resourceId: string; providerCalendarId: string; expiresAt: Date }): Promise<boolean>;
+  remove(id: CalendarChannelAddress): Promise<void>;
 }
