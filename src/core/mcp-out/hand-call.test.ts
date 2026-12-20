@@ -332,12 +332,38 @@ describe('a message that is no call the server can take', () => {
     ]);
   });
 
-  it('replies an error result in place of a result too large for a message', async () => {
+  it('leaves text and resource links in place while attaching typed files in order', async () => {
+    servers.state.outcome = { kind: 'answered', result: { content: [
+      { type: 'text', text: 'prefix data:image/png;base64,YQ==' },
+      { type: 'image', data: 'YQ==', mimeType: 'image/png' },
+      { type: 'audio', data: 'Yg==', mimeType: 'audio/wav' },
+      { type: 'resource', resource: { uri: 'file:///folder/report.pdf', blob: 'Yw==' } },
+      { type: 'text', text: 'data:application/pdf;base64,ZA==' },
+      { type: 'resource_link', uri: 'https://example.com/report', name: 'Report' },
+    ], structuredContent: { count: 4 }, isError: false } };
+
+    const delivery = aPushedDelivery();
+    await expect(handCall({ party: CRM, delivery })).resolves.toEqual({ kind: 'handled' });
+
+    const [reply] = crew.sent();
+    expect(reply?.media).toHaveLength(4);
+    expect(reply?.inReplyTo).toBe(delivery.messageId);
+    expect(JSON.parse(reply?.payload ?? '')).toEqual({ content: [
+      { type: 'text', text: 'prefix data:image/png;base64,YQ==' },
+      { type: 'resource_link', uri: `aeolus-media:${reply?.media?.[0]}`, mimeType: 'image/png', name: 'part-2' },
+      { type: 'resource_link', uri: `aeolus-media:${reply?.media?.[1]}`, mimeType: 'audio/wav', name: 'part-3' },
+      { type: 'resource_link', uri: `aeolus-media:${reply?.media?.[2]}`, mimeType: 'application/octet-stream', name: 'report.pdf' },
+      { type: 'resource_link', uri: `aeolus-media:${reply?.media?.[3]}`, mimeType: 'application/pdf', name: 'part-5' },
+      { type: 'resource_link', uri: 'https://example.com/report', name: 'Report' },
+    ], structuredContent: { count: 4 }, isError: false });
+  });
+
+  it('spills a file-free result too large for a message', async () => {
     servers.state.outcome = { kind: 'answered', result: { content: [{ type: 'text', text: 'x'.repeat(270_000) }], isError: false } };
 
     await expect(handCall({ party: CRM, delivery: aPushedDelivery() })).resolves.toEqual({ kind: 'handled' });
     expect(crew.sent().map((sent) => parsed(sent.payload))).toEqual([
-      { content: [{ type: 'text', text: 'The tool result is 270055 bytes as JSON, over the 262144 a message holds.' }], isError: true },
+      { content: [{ type: 'resource_link', uri: expect.stringMatching(/^aeolus-media:med_/), mimeType: 'application/json', name: 'result.json' }], isError: false },
     ]);
   });
 });
