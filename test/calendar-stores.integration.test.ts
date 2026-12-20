@@ -10,9 +10,11 @@ import { FLEET_ID, SHIP_ID } from './support/fleet-fakes.js';
 import { MATHILDE_SHIP_ID } from './support/party-grant-fakes.js';
 
 let prisma: PrismaClient;
+let databaseUrl: string;
 
 beforeAll(async () => {
-  prisma = createPrismaClient(await migratedDatabase(inject('postgresUrl')));
+  databaseUrl = await migratedDatabase(inject('postgresUrl'));
+  prisma = createPrismaClient(databaseUrl);
 });
 
 afterAll(async () => {
@@ -20,7 +22,7 @@ afterAll(async () => {
 });
 
 it('recovers the provider position and pending sends as one committed change after restart', async () => {
-  const subscriptions = createPrismaCalendarSubscriptions(prisma);
+  const subscriptions = createPrismaCalendarSubscriptions(prisma, databaseUrl);
   const scope = { fleetId: FLEET_ID, subscriberShipId: SHIP_ID, party: 'calendar', calendarId: 'calendar@example.test' };
   const signedInAt = new Date('2026-12-20T12:00:00Z');
   const id = calendarSubscriptionIdSchema.parse('a72e56cb-9fac-43a8-b823-dff913292fb1');
@@ -35,7 +37,7 @@ it('recovers the provider position and pending sends as one committed change aft
     from: null, to: 'stale-attempt', pending: [{ ...pending, idempotencyKey: 'stale-send' }], syncedAt: signedInAt, at: signedInAt,
   })).resolves.toBe(false);
 
-  const restarted = createPrismaCalendarSubscriptions(prisma);
+  const restarted = createPrismaCalendarSubscriptions(prisma, databaseUrl);
   await expect(restarted.find(scope)).resolves.toMatchObject({ syncToken: 'next-sync-position' });
   const key = { fleetId: FLEET_ID, id };
   const detectedAt = new Date('2026-12-20T13:00:00Z');
@@ -50,7 +52,7 @@ it('recovers the provider position and pending sends as one committed change aft
 });
 
 it('stages and verifies a channel within its fleet and removes it with the subscription', async () => {
-  const subscriptions = createPrismaCalendarSubscriptions(prisma);
+  const subscriptions = createPrismaCalendarSubscriptions(prisma, databaseUrl);
   const channels = createPrismaCalendarChannels(prisma);
   const subscriptionId = calendarSubscriptionIdSchema.parse('207b874a-624e-48f0-b706-78ec149a20ee');
   const channelId = calendarChannelIdSchema.parse('ef452894-fdeb-4b24-bdd8-6261837d2115');
@@ -71,8 +73,8 @@ it('stages and verifies a channel within its fleet and removes it with the subsc
   await expect(channels.find(key)).resolves.toBeUndefined();
 });
 
-it('selects only due subscriptions in the fleet and clears pending work on definite refusal', async () => {
-  const subscriptions = createPrismaCalendarSubscriptions(prisma);
+it('continues scheduling refused subscriptions while they have channels to stop', async () => {
+  const subscriptions = createPrismaCalendarSubscriptions(prisma, databaseUrl);
   const scope = { fleetId: FLEET_ID, subscriberShipId: SHIP_ID, party: 'calendar', calendarId: 'due@example.test' };
   const id = calendarSubscriptionIdSchema.parse('f8021e07-a324-42da-a287-b915784d12d3');
   const key = { fleetId: FLEET_ID, id };
@@ -89,24 +91,48 @@ it('selects only due subscriptions in the fleet and clears pending work on defin
   await subscriptions.refuse(key, 'NOT_REACHABLE');
   await expect(subscriptions.get(key)).resolves.toMatchObject({ refusal: 'NOT_REACHABLE' });
   await expect(subscriptions.pending(key)).resolves.toEqual([]);
+  const channels = createPrismaCalendarChannels(prisma);
+  const channel = { fleetId: FLEET_ID, id: calendarChannelIdSchema.parse('786ff8c4-5c0e-4638-96f1-750c8fd0acf6') };
+  await channels.stage({
+    ...channel, subscriptionId: id, resourceId: 'refused-watch', providerCalendarId: scope.calendarId,
+    verificationHash: 'verification-hash', expiresAt: new Date('2026-12-20T16:00:00Z'),
+  });
+  await expect(subscriptions.due(FLEET_ID, { at: now, limit: 1 })).resolves.toEqual([key]);
+  await channels.remove(channel);
   await expect(subscriptions.due(FLEET_ID, { at: now, limit: 1 })).resolves.toEqual([]);
 });
 
 it('excludes another gateway during reconciliation without leaving a transaction open', async () => {
-  const subscriptions = createPrismaCalendarSubscriptions(prisma);
-  const otherGateway = createPrismaCalendarSubscriptions(prisma);
+  const subscriptions = createPrismaCalendarSubscriptions(prisma, databaseUrl);
+  const otherGateway = createPrismaCalendarSubscriptions(prisma, databaseUrl);
   const key = { fleetId: FLEET_ID, id: calendarSubscriptionIdSchema.parse('f4c27865-3fce-4be2-943a-02f9a76447fd') };
 
-  await expect(subscriptions.locked(key, async () => {
-    await expect(otherGateway.locked(key, () => Promise.resolve('overlap'))).resolves.toBeUndefined();
-    const [activity] = await prisma.$queryRaw<{ count: number }[]>`
-      SELECT count(*)::int AS count FROM pg_stat_activity
-      WHERE datname = current_database() AND state = 'idle in transaction'
-    `;
-    expect(activity?.count).toBe(0);
-    return 'reconciled';
-  })).resolves.toBe('reconciled');
+  try {
+    await expect(subscriptions.locked(key, async () => {
+      await expect(otherGateway.locked(key, () => Promise.resolve('overlap'))).resolves.toBeUndefined();
+      const [activity] = await prisma.$queryRaw<{ count: number }[]>`
+        SELECT count(*)::int AS count FROM pg_stat_activity
+        WHERE datname = current_database() AND state = 'idle in transaction'
+      `;
+      expect(activity?.count).toBe(0);
+      return 'reconciled';
+    })).resolves.toBe('reconciled');
 
-  await expect(otherGateway.locked(key, () => Promise.reject(new Error('interrupted')))).rejects.toThrow('interrupted');
-  await expect(subscriptions.locked(key, () => Promise.resolve('retried'))).resolves.toBe('retried');
+    await expect(otherGateway.locked(key, () => Promise.reject(new Error('interrupted')))).rejects.toThrow('interrupted');
+    await expect(subscriptions.locked(key, () => Promise.resolve('retried'))).resolves.toBe('retried');
+
+    await expect(subscriptions.locked(key, async () => {
+      const [session] = await prisma.$queryRaw<{ isTerminated: boolean }[]>`
+        SELECT pg_terminate_backend(activity.pid, 5000) AS "isTerminated"
+        FROM pg_stat_activity AS activity
+        JOIN pg_locks AS lock ON lock.pid = activity.pid
+        WHERE activity.datname = current_database() AND lock.locktype = 'advisory'
+      `;
+      expect(session?.isTerminated).toBe(true);
+      return 'interrupted';
+    })).resolves.toBeUndefined();
+    await expect(otherGateway.locked(key, () => Promise.resolve('recovered'))).resolves.toBe('recovered');
+  } finally {
+    await Promise.all([subscriptions.close(), otherGateway.close()]);
+  }
 });

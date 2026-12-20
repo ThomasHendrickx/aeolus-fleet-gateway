@@ -23,6 +23,8 @@ function aCalendar(outcomes: { sync?: 'refused'; deliver?: 'refused'; watch?: 'r
   let channel: CalendarChannel | undefined;
   const state: { stored: CalendarSubscription | undefined; isAuthorized: boolean } = { stored: subscription, isAuthorized: true };
   const actions: string[] = [];
+  const providerState = { isStopAvailable: true };
+  const removed = new Set<string>();
   const service = createCalendarService({
     callbackUrl: 'https://gateway.example/webhooks/calendar',
     clock: { now: () => now },
@@ -31,6 +33,7 @@ function aCalendar(outcomes: { sync?: 'refused'; deliver?: 'refused'; watch?: 'r
     newVerification: () => 'verification',
     hash: () => 'verification-hash',
     authorize: () => Promise.resolve(state.isAuthorized ? { kind: 'authorized', binding, accessToken: 'fixture' } : { kind: 'refused' }),
+    authorizeCleanup: () => Promise.resolve({ kind: 'authorized', accessToken: 'fixture' }),
     subscriptions: {
       add: (record) => { state.stored = { ...subscription, ...record }; return Promise.resolve(); },
       get: () => Promise.resolve(state.stored),
@@ -44,10 +47,10 @@ function aCalendar(outcomes: { sync?: 'refused'; deliver?: 'refused'; watch?: 'r
       locked: (_id, run) => run(),
     },
     channels: {
-      forSubscription: () => Promise.resolve(channel === undefined ? [old] : [channel, old]),
+      forSubscription: () => Promise.resolve((channel === undefined ? [old] : [channel, old]).filter(({ id }) => !removed.has(id))),
       stage: (staged) => { channel = staged; return Promise.resolve(); },
       bind: (_id, saved) => { if (channel !== undefined) channel = { ...channel, ...saved }; return Promise.resolve(true); },
-      remove: () => Promise.resolve(),
+      remove: ({ id }) => { removed.add(id); return Promise.resolve(); },
     },
     provider: {
       watch: () => {
@@ -55,7 +58,10 @@ function aCalendar(outcomes: { sync?: 'refused'; deliver?: 'refused'; watch?: 'r
         expect(channel).toMatchObject({ subscriptionId: id.id, resourceId: null, verificationHash: 'verification-hash' });
         return Promise.resolve({ kind: 'watching', resourceId: 'provider-resource', providerCalendarId: subscription.calendarId, expiresAt });
       },
-      stop: ({ channelId }) => { actions.push(`stop ${channelId}`); return Promise.resolve({ kind: 'stopped' }); },
+      stop: ({ channelId }) => {
+        actions.push(`stop ${channelId}`);
+        return Promise.resolve({ kind: providerState.isStopAvailable ? 'stopped' : 'unavailable' });
+      },
     },
     sync: ({ subscription: used, resourceId }) => {
       expect(used.syncToken).toBe('last-position');
@@ -65,7 +71,7 @@ function aCalendar(outcomes: { sync?: 'refused'; deliver?: 'refused'; watch?: 'r
     deliver: () => { actions.push('deliver'); return Promise.resolve(outcomes.deliver ?? 'accepted'); },
   });
 
-  return { service, id, state, old, subscription, actions, expiresAt, channel: () => channel };
+  return { service, id, state, old, subscription, actions, expiresAt, providerState, channel: () => channel };
 }
 
 it('overlaps channels at renewal and reconciles from the saved position before stopping the old watch', async () => {
@@ -151,4 +157,29 @@ it('stops old and newly bound watches when the fleet refuses a delivery', async 
 
   await expect(service.reconcile(id)).resolves.toBe('refused');
   expect(actions).toEqual(['deliver', `stop ${channel()?.id}`, `stop ${old.id}`]);
+});
+
+it('retries an interrupted channel stop after refusal without delivering changes', async () => {
+  const { service, state, id, old, providerState, actions } = aCalendar();
+  state.isAuthorized = false;
+  providerState.isStopAvailable = false;
+
+  await expect(service.reconcile(id)).resolves.toBe('refused');
+  providerState.isStopAvailable = true;
+  await expect(service.reconcile(id)).resolves.toBe('refused');
+  await expect(service.reconcile(id)).resolves.toBe('refused');
+  expect(actions).toEqual([`stop ${old.id}`, `stop ${old.id}`]);
+});
+
+it('preserves the channel address for retry when an unsubscribe stop is unavailable', async () => {
+  const { service, state, old, subscription, providerState, actions } = aCalendar();
+  state.isAuthorized = false;
+  providerState.isStopAvailable = false;
+
+  await expect(service.unsubscribe(subscription)).resolves.toBe('unavailable');
+  expect(state.stored).toBeDefined();
+  providerState.isStopAvailable = true;
+  await expect(service.unsubscribe(subscription)).resolves.toBe('accepted');
+  expect(state.stored).toBeUndefined();
+  expect(actions).toEqual([`stop ${old.id}`, `stop ${old.id}`]);
 });

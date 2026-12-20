@@ -42,10 +42,8 @@ export function createCalendarAuthority(deps: {
 }) {
   return async ({ fleetId, party: name, subscriberShipId, binding }: Subscriber): Promise<CalendarAuthority> => {
     if (!(await deps.outsideParties.isOn(fleetId))) return { kind: 'refused' };
-    const party = await deps.parties.find(fleetId, name);
-    if (party?.kind !== 'mcpServer' || party.credential.kind !== 'personSignIn' || party.proxyShipId === null ||
-        !CALENDAR_RESOURCES.has(party.url) || party.credential.client.issuer !== GOOGLE_ISSUER ||
-        !CALENDAR_RESOURCES.has(party.credential.client.resource)) return { kind: 'refused' };
+    const party = calendarParty(await deps.parties.find(fleetId, name));
+    if (party === undefined) return { kind: 'refused' };
     if (party.crewToken === null) return { kind: 'unavailable' };
     const gateway = await deps.connections.find(fleetId);
     if (gateway === undefined) return { kind: 'unavailable' };
@@ -63,7 +61,17 @@ export function createCalendarAuthority(deps: {
         binding.proxyShipId !== party.proxyShipId)) return { kind: 'refused' };
     return {
       kind: 'authorized', personShipId, signedInAt, proxyShipId: party.proxyShipId, proxyCrewToken: party.crewToken,
-      grant: found.grant, client: party.credential.client,
+      grant: found.grant, client: party.client,
     };
   };
+}
+
+
+// Cleanup may use only the sign-in that made the watch. It does not grant
+// access to Calendar data or allow a send on behalf of the subscriber.
+export function calendarParty(party: Awaited<ReturnType<PartyStore['find']>>) {
+  if (party?.kind !== 'mcpServer' || party.credential.kind !== 'personSignIn' || party.proxyShipId === null ||
+      !CALENDAR_RESOURCES.has(party.url) || party.credential.client.issuer !== GOOGLE_ISSUER ||
+      !CALENDAR_RESOURCES.has(party.credential.client.resource)) return undefined;
+  return { proxyShipId: party.proxyShipId, crewToken: party.crewToken, client: party.credential.client };
 }
