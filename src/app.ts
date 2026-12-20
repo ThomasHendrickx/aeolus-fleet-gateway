@@ -1071,7 +1071,8 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
   const credentialOf = createCredentialOf({ connections });
   const authenticateActor = createAuthenticateActor({ authenticateOperator, door, connections, accountOf });
   const calendarChanges = setupCalendarChanges({
-    server, db: prisma, publicUrl: issuer, clock, connections, authenticate: authenticateActor, refreshGrant, sender: door, provider: createCalendarApi(),
+    server, db: prisma, databaseUrl: options.databaseUrl, publicUrl: issuer, clock, connections, authenticate: authenticateActor, refreshGrant, sender: door, provider: createCalendarApi(),
+    cleanup: { parties, grants: partyGrants },
     authorityOf: createCalendarAuthority({
       connections, parties, reach: door, callGrantOf: createCallGrantOf({ connections, door, grants: partyGrants }),
       checkPolicy: async ({ fleetId, party, subscriberShipId }) => (await checkScopes({

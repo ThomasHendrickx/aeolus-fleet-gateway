@@ -11,15 +11,17 @@ import { migratedDatabase } from './support/database.js';
 import { commission, register, signIn } from './support/argo.js';
 import { startFleetServer, type FleetServer } from './support/fleet-server.js';
 import { receiveOne, receiveAnyMore } from './support/ship.js';
-import { aPartyGrant, ATTIO_CLIENT, MATHILDE_SHIP_ID } from './support/party-grant-fakes.js';
+import { anAttioParty, aPartyGrant, ATTIO_CLIENT, MATHILDE_SHIP_ID } from './support/party-grant-fakes.js';
 
 const start = new Date('2026-12-20T14:00:00Z');
 const registration = z.object({ id: z.uuid(), token: z.string() });
 let prisma: PrismaClient;
+let databaseUrl: string;
 
 let fleet: FleetServer;
 beforeAll(async () => {
-  prisma = createPrismaClient(await migratedDatabase(inject('postgresUrl')));
+  databaseUrl = await migratedDatabase(inject('postgresUrl'));
+  prisma = createPrismaClient(databaseUrl);
   fleet = await startFleetServer(inject('fleetTemplateUrl'));
 });
 afterAll(async () => { await fleet.stop(); await prisma.$disconnect(); });
@@ -37,6 +39,12 @@ it('keeps one fleet message through a lost reply, gateway restart, overlapping c
   let app = Fastify();
   let now = start;
   const watches = new Map<string, z.infer<typeof registration>>();
+  const calendarUrl = 'https://calendarmcp.googleapis.com/mcp/v1';
+  const client = { ...ATTIO_CLIENT, issuer: 'https://accounts.google.com', resource: calendarUrl };
+  const grant = aPartyGrant({ fleetId, party: 'calendar', signedInAt: start, accessTokenEndsAt: null });
+  const calendarParty = anAttioParty({ fleetId, name: 'calendar', url: calendarUrl, proxyShipId: proxy.shipId, credential: { kind: 'personSignIn', client } });
+  const stopped = new Set<string>();
+  let hasAuthority = true;
   let isCoreAvailable = false;
   let shouldLoseReply = false;
   const attempted: string[] = [];
@@ -53,7 +61,11 @@ it('keeps one fleet message through a lost reply, gateway restart, overlapping c
         expiration: String(now.getTime() + 60 * 60_000),
       }));
     }
-    if (url.pathname.endsWith('/stop')) return Promise.resolve(new Response(null, { status: 204 }));
+    if (url.pathname.endsWith('/stop')) {
+      const stop = z.object({ id: z.uuid() }).parse(JSON.parse(typeof input.body === 'string' ? input.body : ''));
+      stopped.add(stop.id);
+      return Promise.resolve(new Response(null, { status: 204 }));
+    }
     const isBaseline = !url.searchParams.has('syncToken');
     return Promise.resolve(Response.json({
       accessRole: 'reader',
@@ -62,15 +74,19 @@ it('keeps one fleet message through a lost reply, gateway restart, overlapping c
     }));
   });
   const mount = () => setupCalendarChanges({
-    server: app, db: prisma, publicUrl: 'https://gateway.example.test', clock: { now: () => now }, provider,
+    server: app, db: prisma, databaseUrl, publicUrl: 'https://gateway.example.test', clock: { now: () => now }, provider,
     connections: { connected: () => Promise.resolve([]) },
     authenticate: ({ crewToken }) => Promise.resolve(ok({
       kind: 'ship', fleetId, shipId: crewToken === firstToken ? first.shipId : second.shipId, scopes: [],
     })),
-    authorityOf: () => Promise.resolve({
+    authorityOf: () => Promise.resolve(hasAuthority ? {
       kind: 'authorized', personShipId: MATHILDE_SHIP_ID, signedInAt: start, proxyShipId: proxy.shipId, proxyCrewToken: proxyToken,
-      grant: aPartyGrant({ party: 'calendar', signedInAt: start, accessTokenEndsAt: null }), client: ATTIO_CLIENT,
-    }),
+      grant, client,
+    } : { kind: 'refused' }),
+    cleanup: {
+      parties: { find: () => Promise.resolve(calendarParty) },
+      grants: { ofPerson: () => Promise.resolve(grant) },
+    },
     refreshGrant: () => Promise.resolve(err({ kind: 'noRefreshToken' })),
     sender: {
       send: async (credential, change) => {
@@ -128,9 +144,11 @@ it('keeps one fleet message through a lost reply, gateway restart, overlapping c
     });
     await expect(receiveAnyMore(fleet, firstToken)).resolves.toBeUndefined();
     await expect(receiveAnyMore(fleet, secondToken)).resolves.toBeUndefined();
+    hasAuthority = false;
     expect((await app.inject({
       method: 'POST', url: '/api/v1/calendar/unsubscribe', headers: { authorization: `Bearer ${firstToken}` }, payload: { party: 'calendar', calendarId: 'one' },
     })).statusCode).toBe(204);
+    expect(stopped.has(renewed.id)).toBe(true);
     expect((await notify()).statusCode).toBe(404);
   } finally {
     await worker.stop();

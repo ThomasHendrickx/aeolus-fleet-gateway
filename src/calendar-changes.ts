@@ -12,7 +12,7 @@ import { createPrismaCalendarSubscriptions } from './adapters/prisma/calendar-su
 import type { PrismaClient } from './adapters/prisma/client.js';
 import { sleep } from './adapters/timers/sleep.js';
 import type { AuthenticateActor } from './core/actors/authenticate-actor.js';
-import { createCalendarAccess } from './core/calendar-changes/calendar-access.js';
+import { createCalendarAccess, createCalendarCleanupAccess } from './core/calendar-changes/calendar-access.js';
 import type { createCalendarAuthority } from './core/calendar-changes/calendar-authority.js';
 import { createCalendarNotification } from './core/calendar-changes/calendar-notification.js';
 import { createCalendarService } from './core/calendar-changes/calendar-service.js';
@@ -31,6 +31,7 @@ const VERIFICATION_BYTES = 32;
 export function setupCalendarChanges(deps: {
   server: FastifyInstance;
   db: PrismaClient;
+  databaseUrl: string;
   provider: ReturnType<typeof createCalendarApi>;
   publicUrl: string;
   clock: Clock;
@@ -38,9 +39,11 @@ export function setupCalendarChanges(deps: {
   authenticate: AuthenticateActor;
   authorityOf: ReturnType<typeof createCalendarAuthority>;
   refreshGrant: RefreshGrant;
+  cleanup: Pick<Parameters<typeof createCalendarCleanupAccess>[0], 'parties' | 'grants'>;
   sender: CallSender;
 }) {
-  const subscriptions = createPrismaCalendarSubscriptions(deps.db);
+  const subscriptions = createPrismaCalendarSubscriptions(deps.db, deps.databaseUrl);
+  deps.server.addHook('onClose', () => subscriptions.close());
   const channels = createPrismaCalendarChannels(deps.db);
   const { provider } = deps;
   const hash = (value: string) => sha256RequestHasher.hash(value);
@@ -49,7 +52,7 @@ export function setupCalendarChanges(deps: {
   const service = createCalendarService({
     callbackUrl, clock: deps.clock, newChannelId: () => calendarChannelIdSchema.parse(randomUUID()),
     newSubscriptionId: () => calendarSubscriptionIdSchema.parse(randomUUID()), newVerification: () => randomBytes(VERIFICATION_BYTES).toString('base64url'),
-    hash, authorize, subscriptions, channels, provider,
+    hash, authorize, authorizeCleanup: createCalendarCleanupAccess({ ...deps, ...deps.cleanup }), subscriptions, channels, provider,
     sync: createCalendarSync({ clock: deps.clock, list: (input) => provider.list(input), subscriptions, hash }),
     deliver: createDeliverCalendarChanges({ subscriptions, sender: deps.sender, authorize: deps.authorityOf }),
   });
