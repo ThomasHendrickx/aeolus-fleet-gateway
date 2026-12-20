@@ -1074,6 +1074,9 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
     server, db: prisma, publicUrl: issuer, clock, connections, authenticate: authenticateActor, refreshGrant, sender: door, provider: createCalendarApi(),
     authorityOf: createCalendarAuthority({
       connections, parties, reach: door, callGrantOf: createCallGrantOf({ connections, door, grants: partyGrants }),
+      checkPolicy: async ({ fleetId, party, subscriberShipId }) => (await checkScopes({
+        fleetId, senderShipId: subscriberShipId, needing: party, needed: (await requirements.find(fleetId, party)).party,
+      })).kind,
       outsideParties: { isOn: async (fleetId) => await isServed(fleetId) && await servesOutsideParties(fleetId) },
     }),
   });

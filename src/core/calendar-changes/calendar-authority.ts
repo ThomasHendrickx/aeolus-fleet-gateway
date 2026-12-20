@@ -38,6 +38,7 @@ export function createCalendarAuthority(deps: {
   parties: Pick<PartyStore, 'find'>;
   reach: SendReachDoor;
   callGrantOf: CallGrantOf;
+  checkPolicy: (subscriber: Subscriber) => Promise<'holds' | 'lacks' | 'unread'>;
 }) {
   return async ({ fleetId, party: name, subscriberShipId, binding }: Subscriber): Promise<CalendarAuthority> => {
     if (!(await deps.outsideParties.isOn(fleetId))) return { kind: 'refused' };
@@ -51,6 +52,9 @@ export function createCalendarAuthority(deps: {
     const reached = await deps.reach.sendReach(gateway.crewToken, { senderShipId: subscriberShipId, recipientShipId: party.proxyShipId });
     if (!reached.isOk) return { kind: 'unavailable' };
     if (!reached.value.isReachable) return { kind: 'refused' };
+    const policy = await deps.checkPolicy({ fleetId, party: name, subscriberShipId });
+    if (policy === 'unread') return { kind: 'unavailable' };
+    if (policy === 'lacks') return { kind: 'refused' };
     const found = await deps.callGrantOf({ fleetId, party: name, senderShipId: subscriberShipId });
     if (found.kind === 'unread') return { kind: 'unavailable' };
     if (found.kind !== 'grant') return { kind: 'refused' };
