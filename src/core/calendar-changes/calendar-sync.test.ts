@@ -38,3 +38,23 @@ it('records a missed window and rebuilds the baseline after a sync token expires
   await expect(sync({ subscription, accessToken: 'fixture', resourceId: 'calendar-resource' })).resolves.toBe('current');
   expect(state).toEqual({ token: 'fresh-position', missedAt: at });
 });
+
+it('uses the same change request when Calendar filters resolve to the same calendar', async () => {
+  const requests: unknown[] = [];
+  const sync = createCalendarSync({
+    clock: { now: () => at },
+    list: () => Promise.resolve({ kind: 'page', canReadEvents: true, events: [{ id: 'event-1', etag: '"2"' }], syncToken: 'next' }),
+    subscriptions: {
+      reset: () => Promise.resolve(false),
+      known: () => Promise.resolve(new Map([['event-1', '"1"']])),
+      advance: (_id, change) => { requests.push(change.pending); return Promise.resolve(true); },
+    },
+    hash: (text) => text,
+  });
+  const calendar = { accessToken: 'fixture', resourceId: 'calendar-resource', providerCalendarId: 'owner@example.test' };
+
+  await sync({ ...calendar, subscription });
+  await sync({ ...calendar, subscription: { ...subscription, calendarId: 'primary' } });
+  expect(requests[0]).toEqual(requests[1]);
+  expect(requests[0]).toEqual([expect.objectContaining({ calendarId: calendar.providerCalendarId, eventId: 'event-1' })]);
+});
