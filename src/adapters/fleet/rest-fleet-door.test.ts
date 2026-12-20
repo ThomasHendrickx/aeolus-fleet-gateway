@@ -1,4 +1,5 @@
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
+import { idSchema } from '@aeolus-fleet/common';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -879,4 +880,18 @@ describe('tool result media sent as a proxy ship', () => {
     expect(reply?.url).toBe('/api/v1/ship/send');
     expect(parsed(reply?.body ?? '')).toEqual({ selector: { kind: 'ship', shipId: PERSON_SHIP }, inReplyTo: requestId, contentType, payload: '{}', idempotencyKey, media: [first, second] });
   });
+});
+
+it('reads delegated Calendar reach as the gateway without the subscriber credential', async () => {
+  const senderShipId = idSchema('ship').parse(PERSON_SHIP);
+  const recipientShipId = idSchema('ship').parse('shp_01m3tbfspe96yf1rnr4ank9trk');
+  answer = { status: 200, body: { isReachable: false } };
+
+  await expect(createRestFleetDoor(base).sendReach(CALL.crewToken, { senderShipId, recipientShipId })).resolves.toEqual({
+    isOk: true, value: { isReachable: false },
+  });
+  expect(sent()).toEqual([{
+    url: '/api/v1/fleet/sendReach', authorization: 'Bearer aeolus_ct_v1_gateway', accountToken: undefined,
+    body: { senderShipId, recipientShipId },
+  }]);
 });
