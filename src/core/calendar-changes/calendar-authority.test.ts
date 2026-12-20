@@ -16,12 +16,13 @@ const grant = aPartyGrant({ party: 'calendar', accessTokenEndsAt: null });
 async function aSubscription() {
   const connections = memoryConnectionStore();
   await connections.save({ fleetId: FLEET_ID, shipId: SHIP_ID, name: 'gateway', crewToken: 'gateway-fixture', crewedAt: grant.signedInAt });
-  const state = { isReachable: true, isEnabled: true, grant };
+  const state = { isReachable: true, isEnabled: true, hasPartyScope: true, grant };
   const authorityOf = createCalendarAuthority({
     connections,
     outsideParties: { isOn: () => Promise.resolve(state.isEnabled) },
     parties: { find: () => Promise.resolve(party) },
     reach: { sendReach: () => Promise.resolve(ok({ isReachable: state.isReachable })) },
+    checkPolicy: () => Promise.resolve(state.hasPartyScope ? "holds" : "lacks"),
     callGrantOf: () => Promise.resolve({ kind: 'grant', grant: state.grant, person: { shipId: state.grant.personShipId, name: 'mathilde' } }),
   });
   const subscription = { fleetId: FLEET_ID, party: 'calendar', subscriberShipId: SHIP_ID };
@@ -54,4 +55,11 @@ it('requires a new subscription after the bound grant is replaced', async () => 
   state.grant = { ...grant, signedInAt: new Date('2026-10-29T14:00:00.000Z') };
 
   await expect(authorityOf({ ...subscription, binding: authorized })).resolves.toEqual({ kind: 'refused' });
+});
+
+it('refuses authority when the subscriber lacks a scope required by the party', async () => {
+  const { authorityOf, subscription, state } = await aSubscription();
+  state.hasPartyScope = false;
+
+  await expect(authorityOf(subscription)).resolves.toEqual({ kind: 'refused' });
 });
