@@ -442,7 +442,7 @@ describe('a message that is no call the server can take', () => {
     expect(servers.called).toHaveLength(1);
   });
 
-  it.each(['MEDIA_STORE_UNAVAILABLE', 'KEY_UNAVAILABLE'])('keeps the answer when put temporarily returns %s', async (code) => {
+  it.each(['MEDIA_STORE_UNAVAILABLE', 'KEY_UNAVAILABLE', 'MEDIA_TRANSFERS_BUSY', 'MEDIA_LENGTH_MISMATCH'])('keeps the answer when put temporarily returns %s', async (code) => {
     const input = { party: CRM, delivery: aPushedDelivery() };
     servers.state.outcome = { kind: 'answered', result: { content: [{ type: 'image', data: 'YQ==', mimeType: 'image/png' }], isError: false } };
     crew.state.putRefusal = () => ({ code, message: 'Unavailable for now' });
