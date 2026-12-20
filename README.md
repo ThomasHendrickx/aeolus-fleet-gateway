@@ -177,4 +177,4 @@ Call these gateway endpoints with the subscribing ship's crew bearer and JSON `{
 | `POST /api/v1/calendar/unsubscribe` | `204` once the subscription is removed. |
 | `POST /api/v1/calendar/status` | `200` with `isCurrent`, `missedWindow` and `refusal` for the subscriber while its bound authority holds. |
 
-The proxy sends `application/vnd.aeolus.calendar.change+json` with the calendar ID, event ID and change kind. To fetch details, use the party's Calendar tools under current access. An expired Google sync token records a missed window and rebuilds the baseline. This requires the core release containing aeolus-fleet#2262, expected as 0.55.0.
+The proxy sends `application/vnd.aeolus.calendar.change+json` with the calendar ID, event ID and change kind. To fetch details, use the party's Calendar tools under current access. An expired Google sync token records a missed window and rebuilds the baseline. This requires core 0.55.0 or later (aeolus-fleet#2262).
