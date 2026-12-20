@@ -35,7 +35,7 @@ it('registers the preallocated channel and returns its provider binding', async 
   const api = createCalendarApi((url, init) => {
     expect(url.pathname).toBe('/calendar/v3/calendars/calendar/events/watch');
     expect(init).toMatchObject({ method: 'POST', redirect: 'error' });
-    expect(JSON.parse(String(init?.body))).toEqual({
+    expect(JSON.parse(typeof init.body === 'string' ? init.body : '')).toEqual({
       id: 'channel',
       type: 'web_hook',
       address: 'https://gateway.example.test/webhooks/calendar',
@@ -56,7 +56,7 @@ it('registers the preallocated channel and returns its provider binding', async 
 it('stops only the bound channel and provider resource', async () => {
   const api = createCalendarApi((url, init) => {
     expect(url.pathname).toBe('/calendar/v3/channels/stop');
-    expect(JSON.parse(String(init?.body))).toEqual({ id: 'channel', resourceId: 'provider-resource' });
+    expect(JSON.parse(typeof init.body === 'string' ? init.body : '')).toEqual({ id: 'channel', resourceId: 'provider-resource' });
     return Promise.resolve(new Response(null, { status: 204 }));
   });
 
