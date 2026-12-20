@@ -853,6 +853,7 @@ model CalendarSubscription {
   refusal         String?
   pending         CalendarPendingSend[]
   references      CalendarEventReference[]
+  channels        CalendarChannel[]
 
   @@id([fleetId, id])
   @@unique([fleetId, subscriberShipId, party, calendarId])
@@ -889,4 +890,18 @@ model CalendarEventReference {
 
   @@id([fleetId, subscriptionId, eventId])
   @@map("calendar_event_references")
+}
+
+model CalendarChannel {
+  fleetId          String   @map("fleet_id")
+  id               String   @db.Uuid
+  subscriptionId   String   @map("subscription_id") @db.Uuid
+  verificationHash String   @map("verification_hash")
+  resourceId       String?  @map("resource_id")
+  expiresAt        DateTime @map("expires_at") @db.Timestamptz(3)
+  subscription     CalendarSubscription @relation(fields: [fleetId, subscriptionId], references: [fleetId, id], onDelete: Cascade)
+
+  @@id([fleetId, id])
+  @@index([fleetId, subscriptionId, expiresAt])
+  @@map("calendar_channels")
 }

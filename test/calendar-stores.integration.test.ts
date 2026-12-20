@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, inject, it } from 'vitest';
 
+import { createPrismaCalendarChannels } from '../src/adapters/prisma/calendar-channels.js';
 import { createPrismaCalendarSubscriptions } from '../src/adapters/prisma/calendar-subscriptions.js';
 import { createPrismaClient, type PrismaClient } from '../src/adapters/prisma/client.js';
 import { migratedDatabase } from './support/database.js';
@@ -43,4 +44,26 @@ it('recovers the provider position and pending sends as one committed change aft
   await expect(restarted.pending(key)).resolves.toEqual([pending]);
   await restarted.accept(key, pending.idempotencyKey);
   await expect(restarted.pending(key)).resolves.toEqual([]);
+});
+
+it('stages and verifies a channel within its fleet and removes it with the subscription', async () => {
+  const subscriptions = createPrismaCalendarSubscriptions(prisma);
+  const channels = createPrismaCalendarChannels(prisma);
+  const subscriptionId = '207b874a-624e-48f0-b706-78ec149a20ee';
+  const channelId = 'ef452894-fdeb-4b24-bdd8-6261837d2115';
+  const now = new Date('2026-12-20T12:00:00Z');
+  const expiresAt = new Date('2026-12-20T13:00:00Z');
+  const key = { fleetId: FLEET_ID, id: channelId };
+  await subscriptions.add({
+    fleetId: FLEET_ID, id: subscriptionId, party: 'calendar', calendarId: 'watched@example.test',
+    subscriberShipId: SHIP_ID, binding: { personShipId: MATHILDE_SHIP_ID, proxyShipId: SHIP_ID, signedInAt: now }, nextCheckAt: now,
+  });
+
+  await channels.stage({ ...key, subscriptionId, resourceId: null, verificationHash: 'verification-hash', expiresAt });
+  await expect(channels.find(key)).resolves.toMatchObject({ resourceId: null, subscriptionId });
+  await expect(channels.bind(key, { resourceId: 'resource-1', expiresAt })).resolves.toBe(true);
+  await expect(channels.find({ ...key, fleetId: 'flt_01m4ajt7abh4rypkmdnjene67g' })).resolves.toBeUndefined();
+  await expect(channels.find(key)).resolves.toMatchObject({ resourceId: 'resource-1', subscriptionId });
+  await prisma.calendarSubscription.delete({ where: { fleetId_id: { fleetId: FLEET_ID, id: subscriptionId } } });
+  await expect(channels.find(key)).resolves.toBeUndefined();
 });
