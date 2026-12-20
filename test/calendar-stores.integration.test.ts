@@ -40,7 +40,7 @@ it('recovers the provider position and pending sends as one committed change aft
   await expect(restarted.pending(key)).resolves.toEqual([pending]);
   await expect(restarted.known(key, ['event-1'])).resolves.toEqual(new Map([['event-1', 'v1']]));
   await expect(restarted.reset(key, { from: 'next-sync-position', at: signedInAt })).resolves.toBe(true);
-  await expect(restarted.find(scope)).resolves.toMatchObject({ syncToken: null, missedAt: signedInAt });
+  await expect(restarted.find(scope)).resolves.toMatchObject({ syncToken: null, missedAt: signedInAt, missedSince: signedInAt, missedReason: 'invalidSyncToken' });
   await expect(restarted.known(key, ['event-1'])).resolves.toEqual(new Map());
   await expect(restarted.pending(key)).resolves.toEqual([pending]);
   await restarted.accept(key, pending.idempotencyKey);
