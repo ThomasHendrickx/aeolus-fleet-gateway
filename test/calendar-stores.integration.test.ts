@@ -91,3 +91,22 @@ it('selects only due subscriptions in the fleet and clears pending work on defin
   await expect(subscriptions.pending(key)).resolves.toEqual([]);
   await expect(subscriptions.due(FLEET_ID, { at: now, limit: 1 })).resolves.toEqual([]);
 });
+
+it('excludes another gateway during reconciliation without leaving a transaction open', async () => {
+  const subscriptions = createPrismaCalendarSubscriptions(prisma);
+  const otherGateway = createPrismaCalendarSubscriptions(prisma);
+  const key = { fleetId: FLEET_ID, id: calendarSubscriptionIdSchema.parse('f4c27865-3fce-4be2-943a-02f9a76447fd') };
+
+  await expect(subscriptions.locked(key, async () => {
+    await expect(otherGateway.locked(key, () => Promise.resolve('overlap'))).resolves.toBeUndefined();
+    const [activity] = await prisma.$queryRaw<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM pg_stat_activity
+      WHERE datname = current_database() AND state = 'idle in transaction'
+    `;
+    expect(activity?.count).toBe(0);
+    return 'reconciled';
+  })).resolves.toBe('reconciled');
+
+  await expect(otherGateway.locked(key, () => Promise.reject(new Error('interrupted')))).rejects.toThrow('interrupted');
+  await expect(subscriptions.locked(key, () => Promise.resolve('retried'))).resolves.toBe('retried');
+});

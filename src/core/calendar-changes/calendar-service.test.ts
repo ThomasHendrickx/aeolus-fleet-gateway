@@ -7,7 +7,7 @@ import { createCalendarService } from './calendar-service.js';
 import type { CalendarChannel } from './calendar-channels.js';
 import type { CalendarSubscription } from './subscriptions.js';
 
-function aCalendar() {
+function aCalendar(outcomes: { sync?: 'refused'; deliver?: 'refused'; watch?: 'refused' } = {}) {
   const now = new Date('2026-12-20T12:00:00Z');
   const expiresAt = new Date('2026-12-20T13:00:00Z');
   const binding = { personShipId: MATHILDE_SHIP_ID, proxyShipId: SHIP_ID, signedInAt: now };
@@ -36,7 +36,10 @@ function aCalendar() {
       get: () => Promise.resolve(state.stored),
       find: () => Promise.resolve(state.stored),
       remove: () => { state.stored = undefined; return Promise.resolve(); },
-      refuse: () => Promise.resolve(),
+      refuse: (_id, refusal) => {
+        if (state.stored !== undefined) state.stored = { ...state.stored, refusal };
+        return Promise.resolve();
+      },
       schedule: () => Promise.resolve(),
       locked: (_id, run) => run(),
     },
@@ -48,6 +51,7 @@ function aCalendar() {
     },
     provider: {
       watch: () => {
+        if (outcomes.watch === 'refused') return Promise.resolve({ kind: 'refused' });
         expect(channel).toMatchObject({ subscriptionId: id.id, resourceId: null, verificationHash: 'verification-hash' });
         return Promise.resolve({ kind: 'watching', resourceId: 'provider-resource', providerCalendarId: subscription.calendarId, expiresAt });
       },
@@ -56,9 +60,9 @@ function aCalendar() {
     sync: ({ subscription: used, resourceId }) => {
       expect(used.syncToken).toBe('last-position');
       expect(resourceId).toBe('provider-resource');
-      return Promise.resolve('current');
+      return Promise.resolve(outcomes.sync ?? 'current');
     },
-    deliver: () => { actions.push('deliver'); return Promise.resolve('accepted'); },
+    deliver: () => { actions.push('deliver'); return Promise.resolve(outcomes.deliver ?? 'accepted'); },
   });
 
   return { service, id, state, old, subscription, actions, expiresAt, channel: () => channel };
@@ -109,4 +113,42 @@ it('shows the recorded missed window only while the original authority holds', a
   });
   state.isAuthorized = false;
   await expect(service.status(subscription)).resolves.toBeUndefined();
+});
+
+it('stops existing watches when a subscription loses fleet authority', async () => {
+  const { service, state, id, old, actions } = aCalendar();
+  state.isAuthorized = false;
+
+  await expect(service.reconcile(id)).resolves.toBe('refused');
+  expect(actions).toEqual([`stop ${old.id}`]);
+});
+
+it('stops its watches when unsubscribing after losing fleet authority', async () => {
+  const { service, state, subscription, old, actions } = aCalendar();
+  state.isAuthorized = false;
+
+  await expect(service.unsubscribe(subscription)).resolves.toBe('accepted');
+  expect(actions).toEqual([`stop ${old.id}`]);
+  expect(state.stored).toBeUndefined();
+});
+
+it('stops the old watch when Google refuses its replacement', async () => {
+  const { service, id, old, actions } = aCalendar({ watch: 'refused' });
+
+  await expect(service.reconcile(id)).resolves.toBe('refused');
+  expect(actions).toEqual([`stop ${old.id}`]);
+});
+
+it('stops old and newly bound watches when Google refuses access to changes', async () => {
+  const { service, id, old, channel, actions } = aCalendar({ sync: 'refused' });
+
+  await expect(service.reconcile(id)).resolves.toBe('refused');
+  expect(actions).toEqual([`stop ${channel()?.id}`, `stop ${old.id}`]);
+});
+
+it('stops old and newly bound watches when the fleet refuses a delivery', async () => {
+  const { service, id, old, channel, actions } = aCalendar({ deliver: 'refused' });
+
+  await expect(service.reconcile(id)).resolves.toBe('refused');
+  expect(actions).toEqual(['deliver', `stop ${channel()?.id}`, `stop ${old.id}`]);
 });
