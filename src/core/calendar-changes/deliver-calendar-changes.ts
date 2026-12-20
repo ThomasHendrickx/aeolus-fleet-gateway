@@ -31,7 +31,7 @@ export function createDeliverCalendarChanges(deps: {
       const result = await deps.sender.send(authority.proxyCrewToken, {
         to: current.subscriberShipId,
         contentType: CONTENT_TYPE,
-        payload: JSON.stringify({ calendarId: current.calendarId, eventId: change.eventId, kind: change.kind }),
+        payload: JSON.stringify({ calendarId: change.calendarId, eventId: change.eventId, kind: change.kind }),
         idempotencyKey: change.idempotencyKey,
       });
       if (!result.isOk) {

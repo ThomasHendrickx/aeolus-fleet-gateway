@@ -27,6 +27,7 @@ export interface CalendarSubscription extends CalendarSubscriptionKey, CalendarS
 }
 
 export interface PendingCalendarSend {
+  readonly calendarId: string;
   readonly idempotencyKey: string;
   readonly eventId: string;
   readonly kind: 'created' | 'updated' | 'cancelled';

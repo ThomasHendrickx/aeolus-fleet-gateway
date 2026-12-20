@@ -3,6 +3,7 @@ CREATE TABLE "calendar_channels" (
     "id" UUID NOT NULL,
     "subscription_id" UUID NOT NULL,
     "verification_hash" TEXT NOT NULL,
+    "provider_calendar_id" TEXT,
     "resource_id" TEXT,
     "expires_at" TIMESTAMPTZ(3) NOT NULL,
     CONSTRAINT "calendar_channels_pkey" PRIMARY KEY ("fleet_id", "id"),

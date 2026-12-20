@@ -5,7 +5,7 @@ import { createCalendarNotification } from './calendar-notification.js';
 
 const at = new Date('2026-12-20T12:00:00Z');
 const binding = { id: 'stored-channel', fleetId: FLEET_ID, subscriptionId: 'subscription', verificationHash: 'expected',
-  resourceId: 'resource', expiresAt: new Date('2026-12-20T13:00:00Z') };
+  resourceId: 'resource', providerCalendarId: 'calendar@example.test', expiresAt: new Date('2026-12-20T13:00:00Z') };
 
 it('rejects unmatched notifications without reading changes', async () => {
   const handled: string[] = [];

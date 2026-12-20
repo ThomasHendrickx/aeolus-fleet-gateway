@@ -41,7 +41,7 @@ it('stages the channel before watch and reconciles from the saved binding', asyn
     provider: {
       watch: () => {
         expect(channel).toMatchObject({ subscriptionId: id.id, resourceId: null, verificationHash: 'verification-hash' });
-        return Promise.resolve({ kind: 'watching', resourceId: 'provider-resource', expiresAt });
+        return Promise.resolve({ kind: 'watching', resourceId: 'provider-resource', providerCalendarId: subscription.calendarId, expiresAt });
       },
       stop: () => Promise.resolve({ kind: 'stopped' }),
     },
@@ -54,5 +54,5 @@ it('stages the channel before watch and reconciles from the saved binding', asyn
   });
 
   await expect(service.reconcile(id)).resolves.toBe('accepted');
-  expect(channel).toMatchObject({ resourceId: 'provider-resource', expiresAt });
+  expect(channel).toMatchObject({ resourceId: 'provider-resource', providerCalendarId: subscription.calendarId, expiresAt });
 });

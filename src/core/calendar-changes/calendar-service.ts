@@ -5,7 +5,7 @@ import type { CalendarGrantBinding, CalendarSubscription, CalendarSubscriptionId
 
 type Unsuccessful = { kind: 'refused' } | { kind: 'unavailable' };
 type Authority = { kind: 'authorized'; binding: CalendarGrantBinding; accessToken: string } | Unsuccessful;
-type Watch = { kind: 'watching'; resourceId: string; expiresAt: Date } | Unsuccessful;
+type Watch = { kind: 'watching'; resourceId: string; providerCalendarId: string; expiresAt: Date } | Unsuccessful;
 type Reconciled = 'accepted' | 'unavailable' | 'refused';
 
 const RENEW_AHEAD_MS = 5 * 60_000;
@@ -25,7 +25,7 @@ export function createCalendarService(deps: {
     watch: (asked: { calendarId: string; accessToken: string; channelId: string; callbackUrl: string; verification: string }) => Promise<Watch>;
     stop: (asked: { accessToken: string; channelId: string; resourceId: string }) => Promise<{ kind: 'stopped' } | Unsuccessful>;
   };
-  sync: (input: { subscription: CalendarSubscription; accessToken: string; resourceId: string }) => Promise<'current' | 'refused' | 'unavailable'>;
+  sync: (input: { subscription: CalendarSubscription; accessToken: string; resourceId: string; providerCalendarId: string }) => Promise<'current' | 'refused' | 'unavailable'>;
   deliver: (subscription: CalendarSubscription) => Promise<Reconciled>;
 }) {
   const after = (delay: number) => new Date(deps.clock.now().getTime() + delay);
@@ -41,13 +41,13 @@ export function createCalendarService(deps: {
     const { fleetId, id: subscriptionId, calendarId } = subscription;
     const id = deps.newId();
     const verification = deps.newVerification();
-    await deps.channels.stage({ fleetId, id, subscriptionId, verificationHash: deps.hash(verification), resourceId: null, expiresAt: after(STAGING_MS) });
+    await deps.channels.stage({ fleetId, id, subscriptionId, verificationHash: deps.hash(verification), resourceId: null, providerCalendarId: null, expiresAt: after(STAGING_MS) });
     const answer = await deps.provider.watch({
       calendarId, accessToken, channelId: id, verification,
       callbackUrl: `${deps.callbackUrl}/${fleetId}`,
     });
     if (answer.kind !== 'watching') return answer;
-    if (await deps.channels.bind({ fleetId, id }, { resourceId: answer.resourceId, expiresAt: answer.expiresAt })) return answer;
+    if (await deps.channels.bind({ fleetId, id }, { resourceId: answer.resourceId, providerCalendarId: answer.providerCalendarId, expiresAt: answer.expiresAt })) return answer;
     await deps.provider.stop({ accessToken, channelId: id, resourceId: answer.resourceId });
     return { kind: 'unavailable' };
   }
@@ -67,15 +67,15 @@ export function createCalendarService(deps: {
       const { accessToken } = authority;
       const channels = await deps.channels.forSubscription(id);
       const current = channels.find(({ expiresAt, resourceId }) => resourceId !== null && expiresAt > after(RENEW_AHEAD_MS));
-      const watched = current?.resourceId !== undefined && current.resourceId !== null
-        ? { kind: 'watching' as const, resourceId: current.resourceId, expiresAt: current.expiresAt }
+      const watched = current?.resourceId != null && current.providerCalendarId !== null
+        ? { kind: 'watching' as const, resourceId: current.resourceId, providerCalendarId: current.providerCalendarId, expiresAt: current.expiresAt }
         : await watch(subscription, accessToken);
       if (watched.kind === 'unavailable') return 'unavailable';
       if (watched.kind === 'refused') {
         await deps.subscriptions.refuse(id, 'Google refused the Calendar watch');
         return 'refused';
       }
-      const scanned = await deps.sync({ subscription, accessToken, resourceId: watched.resourceId });
+      const scanned = await deps.sync({ subscription, accessToken, resourceId: watched.resourceId, providerCalendarId: watched.providerCalendarId });
       if (scanned === 'unavailable') return 'unavailable';
       if (scanned === 'refused') {
         await deps.subscriptions.refuse(id, 'Google refused access to Calendar changes');

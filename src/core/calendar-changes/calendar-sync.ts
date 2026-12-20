@@ -26,8 +26,8 @@ export function createCalendarSync(deps: {
   subscriptions: Pick<CalendarSubscriptions, 'reset' | 'known' | 'advance'>;
   hash: (text: string) => string;
 }) {
-  return async ({ subscription, accessToken, resourceId }: {
-    subscription: CalendarSubscription; accessToken: string; resourceId: string;
+  return async ({ subscription, accessToken, resourceId, providerCalendarId }: {
+    subscription: CalendarSubscription; accessToken: string; resourceId: string; providerCalendarId: string;
   }): Promise<SyncOutcome> => {
     const id = { fleetId: subscription.fleetId, id: subscription.id };
     let position = subscription.syncToken;
@@ -61,7 +61,7 @@ export function createCalendarSync(deps: {
         if (position === null || (!isCancelled && version === previous)) continue;
         const kind = isCancelled ? 'cancelled' : 'updated';
         pending.push({
-          eventId: event.id, kind,
+          eventId: event.id, kind, calendarId: providerCalendarId,
           idempotencyKey: deps.hash(JSON.stringify(['calendar', subscription.fleetId, subscription.binding.proxyShipId,
             subscription.subscriberShipId, resourceId, event.id, kind, event.etag ?? version])),
         });

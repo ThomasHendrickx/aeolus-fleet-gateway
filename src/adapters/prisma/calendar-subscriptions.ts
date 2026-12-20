@@ -41,7 +41,7 @@ export function createPrismaCalendarSubscriptions(db: PrismaClient): CalendarSub
     }, { timeout: LOCK_TIMEOUT_MS }),
     pending: ({ fleetId, id }) => db.calendarPendingSend.findMany({
       where: { fleetId, subscriptionId: id },
-      select: { idempotencyKey: true, eventId: true, kind: true },
+      select: { idempotencyKey: true, eventId: true, kind: true, calendarId: true },
       orderBy: { idempotencyKey: 'asc' },
     }),
     accept: async ({ fleetId, id }, idempotencyKey) => {

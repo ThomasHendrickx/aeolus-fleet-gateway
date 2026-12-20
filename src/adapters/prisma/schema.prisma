@@ -873,6 +873,7 @@ model CalendarPendingSend {
   fleetId         String             @map("fleet_id")
   subscriptionId  String             @map("subscription_id") @db.Uuid
   idempotencyKey  String             @map("idempotency_key")
+  calendarId      String             @map("calendar_id")
   eventId         String             @map("event_id")
   kind            CalendarChangeKind
   subscription    CalendarSubscription @relation(fields: [fleetId, subscriptionId], references: [fleetId, id], onDelete: Cascade)
@@ -897,6 +898,7 @@ model CalendarChannel {
   id               String   @db.Uuid
   subscriptionId   String   @map("subscription_id") @db.Uuid
   verificationHash String   @map("verification_hash")
+  providerCalendarId String? @map("provider_calendar_id")
   resourceId       String?  @map("resource_id")
   expiresAt        DateTime @map("expires_at") @db.Timestamptz(3)
   subscription     CalendarSubscription @relation(fields: [fleetId, subscriptionId], references: [fleetId, id], onDelete: Cascade)

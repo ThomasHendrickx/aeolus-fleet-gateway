@@ -41,7 +41,7 @@ it('registers the preallocated channel and returns its provider binding', async 
       address: 'https://gateway.example.test/webhooks/calendar',
       token: 'verification',
     });
-    return Promise.resolve(Response.json({ id: 'channel', resourceId: 'provider-resource', expiration: '1900000000000' }));
+    return Promise.resolve(Response.json({ id: 'channel', resourceId: 'provider-resource', resourceUri: 'https://www.googleapis.com/calendar/v3/calendars/calendar/events', expiration: '1900000000000' }));
   });
 
   await expect(api.watch({
@@ -50,7 +50,7 @@ it('registers the preallocated channel and returns its provider binding', async 
     channelId: 'channel',
     callbackUrl: 'https://gateway.example.test/webhooks/calendar',
     verification: 'verification',
-  })).resolves.toEqual({ kind: 'watching', resourceId: 'provider-resource', expiresAt: new Date(1900000000000) });
+  })).resolves.toEqual({ kind: 'watching', resourceId: 'provider-resource', providerCalendarId: 'calendar', expiresAt: new Date(1900000000000) });
 });
 
 it('stops only the bound channel and provider resource', async () => {

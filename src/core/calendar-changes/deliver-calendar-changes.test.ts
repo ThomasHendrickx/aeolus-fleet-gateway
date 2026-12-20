@@ -12,7 +12,7 @@ const subscription: CalendarSubscription = {
   calendarId: 'calendar@example.test', binding: { personShipId: MATHILDE_SHIP_ID, proxyShipId: SHIP_ID, signedInAt: at },
   syncToken: 'position', nextCheckAt: at, missedAt: null, refusal: null,
 };
-const pending: PendingCalendarSend = { eventId: 'event-1', kind: 'updated', idempotencyKey: 'stable-key' };
+const pending: PendingCalendarSend = { calendarId: subscription.calendarId, eventId: 'event-1', kind: 'updated', idempotencyKey: 'stable-key' };
 
 it('retries the same request after core stores it and the answer is lost', async () => {
   const stored = new Map<string, string>();

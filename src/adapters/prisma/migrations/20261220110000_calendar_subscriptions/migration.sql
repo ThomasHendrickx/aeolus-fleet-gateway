@@ -25,6 +25,7 @@ CREATE TABLE "calendar_pending_sends" (
     "fleet_id" TEXT NOT NULL,
     "subscription_id" UUID NOT NULL,
     "idempotency_key" TEXT NOT NULL,
+    "calendar_id" TEXT NOT NULL,
     "event_id" TEXT NOT NULL,
     "kind" "calendar_change_kind" NOT NULL,
     CONSTRAINT "calendar_pending_sends_pkey" PRIMARY KEY ("fleet_id", "subscription_id", "idempotency_key"),

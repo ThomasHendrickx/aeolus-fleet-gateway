@@ -23,7 +23,7 @@ it('recovers the provider position and pending sends as one committed change aft
   const signedInAt = new Date('2026-12-20T12:00:00Z');
   const id = 'a72e56cb-9fac-43a8-b823-dff913292fb1';
   const binding = { personShipId: MATHILDE_SHIP_ID, proxyShipId: SHIP_ID, signedInAt };
-  const pending = { idempotencyKey: 'calendar-change-1', eventId: 'event-1', kind: 'updated' as const };
+  const pending = { calendarId: scope.calendarId, idempotencyKey: 'calendar-change-1', eventId: 'event-1', kind: 'updated' as const };
 
   await subscriptions.add({ ...scope, id, binding, nextCheckAt: signedInAt });
   await expect(subscriptions.advance({ fleetId: FLEET_ID, id }, {
@@ -59,9 +59,9 @@ it('stages and verifies a channel within its fleet and removes it with the subsc
     subscriberShipId: SHIP_ID, binding: { personShipId: MATHILDE_SHIP_ID, proxyShipId: SHIP_ID, signedInAt: now }, nextCheckAt: now,
   });
 
-  await channels.stage({ ...key, subscriptionId, resourceId: null, verificationHash: 'verification-hash', expiresAt });
+  await channels.stage({ ...key, subscriptionId, resourceId: null, providerCalendarId: null, verificationHash: 'verification-hash', expiresAt });
   await expect(channels.find(key)).resolves.toMatchObject({ resourceId: null, subscriptionId });
-  await expect(channels.bind(key, { resourceId: 'resource-1', expiresAt })).resolves.toBe(true);
+  await expect(channels.bind(key, { resourceId: 'resource-1', providerCalendarId: 'watched@example.test', expiresAt })).resolves.toBe(true);
   await expect(channels.find({ ...key, fleetId: 'flt_01m4ajt7abh4rypkmdnjene67g' })).resolves.toBeUndefined();
   await expect(channels.find(key)).resolves.toMatchObject({ resourceId: 'resource-1', subscriptionId });
   await prisma.calendarSubscription.delete({ where: { fleetId_id: { fleetId: FLEET_ID, id: subscriptionId } } });

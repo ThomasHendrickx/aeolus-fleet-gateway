@@ -20,11 +20,12 @@ const eventPageSchema = z.object({
 const watchSchema = z.object({
   id: z.string(),
   resourceId: z.string().min(1),
+  resourceUri: z.url(),
   expiration: z.string().regex(/^\d+$/u).transform(Number).pipe(z.number().int().positive().max(8_640_000_000_000_000)),
 });
 
 type RequestFailure = { kind: 'refused' } | { kind: 'unavailable' };
-type WatchResult = { kind: 'watching'; resourceId: string; expiresAt: Date } | RequestFailure;
+type WatchResult = { kind: 'watching'; resourceId: string; providerCalendarId: string; expiresAt: Date } | RequestFailure;
 type StopResult = { kind: 'stopped' } | RequestFailure;
 
 function eventsUrl(calendarId: string): URL | undefined {
@@ -60,7 +61,10 @@ export function createCalendarApi(fetchCalendar: (url: URL, init: RequestInit) =
         if (!response.ok) return failureOf(response);
         const parsed = watchSchema.safeParse(await response.json());
         if (!parsed.success || parsed.data.id !== input.channelId) return { kind: 'unavailable' };
-        return { kind: 'watching', resourceId: parsed.data.resourceId, expiresAt: new Date(parsed.data.expiration) };
+        const resource = new URL(parsed.data.resourceUri);
+        const calendar = /^\/calendar\/v3\/calendars\/([^/]+)\/events$/u.exec(resource.pathname)?.[1];
+        if (resource.origin !== new URL(API_URL).origin || calendar === undefined) return { kind: 'unavailable' };
+        return { kind: 'watching', resourceId: parsed.data.resourceId, providerCalendarId: decodeURIComponent(calendar), expiresAt: new Date(parsed.data.expiration) };
       } catch {
         return { kind: 'unavailable' };
       }

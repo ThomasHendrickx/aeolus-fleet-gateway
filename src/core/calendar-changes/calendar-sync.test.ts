@@ -35,7 +35,7 @@ it('records a missed window and rebuilds the baseline after a sync token expires
     },
     hash: (text) => text,
   });
-  await expect(sync({ subscription, accessToken: 'fixture', resourceId: 'calendar-resource' })).resolves.toBe('current');
+  await expect(sync({ subscription, accessToken: 'fixture', resourceId: 'calendar-resource', providerCalendarId: 'calendar@example.test' })).resolves.toBe('current');
   expect(state).toEqual({ token: 'fresh-position', missedAt: at });
 });
 

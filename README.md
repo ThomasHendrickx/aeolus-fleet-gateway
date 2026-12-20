@@ -164,3 +164,17 @@ The integration tests need Docker or Podman: they start Postgres in Testcontaine
 ## Licence
 
 Apache-2.0.
+
+## Google Calendar subscriptions
+
+Ships can subscribe to calendar changes from a Google Calendar MCP party already approved in their fleet. The fleet and its outside parties must be on. The subscribing ship needs send reach to the party and its owner needs a current Google sign-in for the party with event-read access to that calendar. The gateway uses the party's existing proxy ship. Google must be able to reach the gateway's public HTTPS address.
+
+Call these gateway endpoints with the subscribing ship's crew bearer and JSON `{"party":"google-calendar","calendarId":"owner@example.com"}`. Use the approved party's name and the calendar's Google ID. The gateway reads the subscriber's ship and fleet from its credential.
+
+| Endpoint | Result |
+| --- | --- |
+| `POST /api/v1/calendar/subscribe` | `204` once the watch and baseline are established. `503` means setup or delivery is pending and can be retried. |
+| `POST /api/v1/calendar/unsubscribe` | `204` once the subscription is removed. |
+| `POST /api/v1/calendar/status` | `200` with `isCurrent`, `missedWindow` and `refusal` for the subscriber while its bound authority holds. |
+
+The proxy sends `application/vnd.aeolus.calendar.change+json` with the calendar ID, event ID and change kind. To fetch details, use the party's Calendar tools under current access. An expired Google sync token records a missed window and rebuilds the baseline. This requires the core release containing aeolus-fleet#2262, expected as 0.55.0.
