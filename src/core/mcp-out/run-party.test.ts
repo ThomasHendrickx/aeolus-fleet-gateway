@@ -272,3 +272,45 @@ it('stops taking calls when the stream reports the lease ended', async () => {
   expect(await running).toEqual({ ended: 'crewRefused' });
   expect(crew.received).toEqual([]);
 });
+
+it('resumes saved reports after restart within the free slots and excludes active deliveries', async () => {
+  const streams = memoryShipWakeups();
+  const recovered: DeliveryId[] = [];
+  const queries: { limit: number; excluding: readonly DeliveryId[] }[] = [];
+  let releaseFirst: () => void = () => undefined;
+  const first = new Promise<void>((resolve) => { releaseFirst = resolve; });
+
+  const running = createRunParty({
+    wakeups: streams.open,
+    crew,
+    handCall,
+    sleep,
+    pollMs: 2000,
+    againWaitsMs: [1000],
+    resumeReports: (_party, space) => {
+      queries.push(space);
+      if (queries.length === 1) {
+        return Promise.resolve([{ deliveryId: ONE, hand: async () => {
+          await first;
+          recovered.push(ONE);
+          return { kind: 'handled' as const };
+        } }]);
+      }
+      return Promise.resolve([{ deliveryId: TWO, hand: () => {
+        recovered.push(TWO);
+        stop.abort();
+        releaseFirst();
+        return Promise.resolve({ kind: 'handled' as const });
+      } }]);
+    },
+  })({ party: CRM, signal: stop.signal });
+
+  await new Promise((resolve) => setImmediate(resolve));
+  streams.wake();
+  await new Promise((resolve) => setImmediate(resolve));
+  streams.wake();
+  await expect(running).resolves.toEqual({ ended: 'stopped' });
+  expect(queries).toEqual([{ limit: 2, excluding: [] }, { limit: 1, excluding: [ONE] }]);
+  expect(recovered).toEqual([TWO, ONE]);
+  expect(handed).toEqual([]);
+});

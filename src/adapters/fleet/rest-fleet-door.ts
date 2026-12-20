@@ -31,6 +31,7 @@ import {
   openMeetingOutputSchema,
   meetingChangedOutputSchema,
   pushReceiveOutputSchema,
+  putMediaOutputSchema,
   scopesOutputSchema,
   deliveryOutputSchema,
   receiveOutputSchema,
@@ -88,6 +89,7 @@ interface FleetCall<T> {
   /** The ship a read is made on behalf of (fleet:on-behalf): it answers within that ship's read reach (decision 0034). */
   onBehalfOf?: ShipId;
   body?: unknown;
+  file?: { bytes: Uint8Array<ArrayBuffer>; contentType: string; name: string; idempotencyKey: string };
   answers: z.ZodType<T>;
   /** Ends a call that waits, such as pushReceive, once it aborts. */
   signal?: AbortSignal;
@@ -126,13 +128,19 @@ async function callOnce<T>(fleetUrl: string, request: FleetCall<T>): Promise<Res
   if (request.body !== undefined) {
     headers['content-type'] = 'application/json';
   }
+  if (request.file) {
+    headers['content-type'] = request.file.contentType;
+    headers['content-length'] = String(request.file.bytes.length);
+    headers['aeolus-media-name'] = encodeURIComponent(request.file.name);
+    headers['idempotency-key'] = request.file.idempotencyKey;
+  }
   let response: Response;
   let body: unknown;
   try {
     response = await fetch(`${fleetUrl}/api/v1${request.path}`, {
       method: request.method,
       headers,
-      body: request.body === undefined ? undefined : JSON.stringify(request.body),
+      body: request.file?.bytes ?? (request.body === undefined ? undefined : JSON.stringify(request.body)),
       ...(request.signal === undefined ? {} : { signal: request.signal }),
     });
     body = await response.json();
@@ -473,12 +481,17 @@ export function createRestFleetDoor(
       const answered = await call({ path: '/ship/handed', method: 'POST', crewToken, body: handOver, answers: handedOutputSchema });
       return answered.isOk ? ok(answered.value.state) : answered;
     },
-    reply: async (crewToken, { to, inReplyTo, contentType, payload, idempotencyKey }) => {
+    putMedia: async (crewToken, { data, encoding, contentType, name, idempotencyKey }) => {
+      const bytes = Uint8Array.from(Buffer.from(data, encoding));
+      const put = await call({ path: '/ship/putMedia', method: 'POST', crewToken, file: { bytes, contentType, name, idempotencyKey }, answers: putMediaOutputSchema });
+      return put.isOk ? ok(put.value.mediaId) : put;
+    },
+    reply: async (crewToken, { to, inReplyTo, contentType, payload, idempotencyKey, media }) => {
       const sent = await call({
         path: '/ship/send',
         method: 'POST',
         crewToken,
-        body: { selector: { kind: 'ship', shipId: to }, inReplyTo, contentType, payload, idempotencyKey },
+        body: { selector: { kind: 'ship', shipId: to }, inReplyTo, contentType, payload, idempotencyKey, media },
         answers: sendOutputSchema,
       });
       return sent.isOk ? ok(undefined) : sent;

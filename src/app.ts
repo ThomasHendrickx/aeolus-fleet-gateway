@@ -620,7 +620,7 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
     parties,
     stateParty,
     stateA2aAgent,
-    runParty: createRunParty({ wakeups, crew: door, handCall, sleep, pollMs: POLL_MS, againWaitsMs: AGAIN_WAITS_MS }),
+    runParty: createRunParty({ wakeups, crew: door, handCall, resumeReports: handCall.resumeReports, sleep, pollMs: POLL_MS, againWaitsMs: AGAIN_WAITS_MS }),
     runA2aAgent: createRunA2aAgent({
       wakeups,
       cards: agentCards,

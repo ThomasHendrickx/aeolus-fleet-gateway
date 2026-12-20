@@ -126,9 +126,24 @@ model Call {
   state      String
   /// The reply as JSON, kept from the server's answer until it is sent.
   reply      Json?
+  media      CallMedia[]
 
   @@index([fleetId])
+  @@index([fleetId, party, state, deliveryId])
   @@map("calls")
+}
+
+/// Each staged file is kept separately from the reply JSON.
+model CallMedia {
+  deliveryId String @map("delivery_id")
+  fleetId    String @map("fleet_id")
+  ordinal    Int
+  data       String
+  call       Call @relation(fields: [deliveryId], references: [deliveryId], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([deliveryId, ordinal])
+  @@index([fleetId])
+  @@map("call_media")
 }
 
 /// The gateway's messages to outside A2A agents, by delivery (slice 6): so a restart sends nothing again that may have run, and follows on each task the agent took.

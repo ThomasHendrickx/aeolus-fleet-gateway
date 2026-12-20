@@ -34,6 +34,7 @@ const HTTP_FORBIDDEN = 403;
 const SLOW_TOOL_PAST_WAIT_MS = 1_000;
 
 export interface MockCrmOptions {
+  resultFiles?: { image: Buffer; document: Buffer };
   /** How long `forecast_revenue` takes; by default past the gateway's default MCP_WAIT_MAX_MS. */
   slowToolMs?: number;
   /** The title it gives in its serverInfo, if any. */
@@ -83,6 +84,17 @@ function crmServer(crm: MockCrm, options: MockCrmOptions): McpServer {
   const counted = (name: string) => {
     crm.calls.set(name, (crm.calls.get(name) ?? 0) + 1);
   };
+
+  const files = options.resultFiles;
+  if (files) {
+    mcp.registerTool('export_deal', { description: 'Exports a deal as an image and a document.' }, () => {
+      counted('export_deal');
+      return { content: [
+        { type: 'image', data: files.image.toString('base64'), mimeType: 'image/png' },
+        { type: 'resource', resource: { uri: 'file:///deal.pdf', blob: files.document.toString('base64'), mimeType: 'application/pdf' } },
+      ] };
+    });
+  }
 
   mcp.registerTool(
     'list_contacts',

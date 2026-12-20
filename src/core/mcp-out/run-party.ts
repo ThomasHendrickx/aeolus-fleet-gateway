@@ -45,6 +45,7 @@ export function createRunParty<P extends TakingParty = McpServerParty>(deps: {
   handCall: (input: { party: P; delivery: PushedDelivery; signal: AbortSignal }) => Promise<HandOutcome>;
   /** What the party took up before it stopped and takes up first now, by delivery, as an outside agent's task it followed. */
   resume?: (input: { party: P; signal: AbortSignal }) => Promise<{ deliveryId: DeliveryId; hand: () => Promise<HandOutcome> }[]>;
+  resumeReports?: (party: P, space: { limit: number; excluding: readonly DeliveryId[] }) => Promise<{ deliveryId: DeliveryId; hand: () => Promise<HandOutcome> }[]>;
   sleep: Sleep;
   pollMs: number;
   againWaitsMs: readonly number[];
@@ -95,6 +96,15 @@ export function createRunParty<P extends TakingParty = McpServerParty>(deps: {
 
       while (!signal.aborted) {
         if (!(await looks.wait())) { break; }
+        if (inFlight.size >= max) {
+          await Promise.race(inFlight.values());
+          looks.request();
+          continue;
+        }
+        const reports = await deps.resumeReports?.(party, { limit: max - inFlight.size, excluding: [...inFlight.keys()] }) ?? [];
+        for (const { deliveryId, hand: resumeReport } of reports) {
+          startOne(deliveryId, resumeReport);
+        }
         if (inFlight.size >= max) {
           await Promise.race(inFlight.values());
           looks.request();

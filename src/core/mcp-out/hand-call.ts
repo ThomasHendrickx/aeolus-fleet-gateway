@@ -1,4 +1,4 @@
-import { PAYLOAD_MAX_BYTES, payloadBytes, type DeliveryId, type FleetId, type MessageId, type ShipId } from '@aeolus-fleet/common';
+import { PAYLOAD_MAX_BYTES, payloadBytes, type DeliveryId, type FleetId, type MediaId, type MessageId, type ShipId } from '@aeolus-fleet/common';
 
 import type { FleetRefusal } from '../connection/ports.js';
 import type { CheckRequiredScopes } from '../parties/check-required-scopes.js';
@@ -10,6 +10,7 @@ import type { Result } from '../shared/result.js';
 import { toolCalledBy, toolInputType, toolResultType } from './content-types.js';
 import type { GrantCalls } from './grant-calls.js';
 import type { McpServers, ToolCall, ToolCallOutcome, ToolResult } from './ports.js';
+import { classifyResult, errorResult, payloadWithMedia, type ResultAttachment, type ResultMedia } from './result-media.js';
 import type { ToolMarks } from './state-party.js';
 
 /** A delivery to a proxy ship, as its pushReceive hands it: received, or handed before under this lease with its last number. */
@@ -32,6 +33,8 @@ export interface Reply {
   readonly contentType: string;
   readonly payload: string;
   readonly idempotencyKey: string;
+  readonly media?: readonly MediaId[];
+  readonly uploadPlan?: ResultMedia;
 }
 
 /** Outbound port: the fleet's calls a proxy ship's crew makes (decision 0040), each with its crew token. */
@@ -40,6 +43,7 @@ export interface ProxyShipCrew {
   pushReceive(crewToken: string, take: { max: number; signal: AbortSignal }): Promise<Result<PushedDelivery[], FleetRefusal>>;
   /** Hands the delivery over with its number, naming the channel it went through (interop 5.1). */
   handed(crewToken: string, handOver: { deliveryId: DeliveryId; handOverNumber: number; channel: string }): Promise<Result<'handed' | 'acknowledged' | 'undeliverable', FleetRefusal>>;
+  putMedia(crewToken: string, attachment: ResultAttachment & { readonly idempotencyKey: string }): Promise<Result<MediaId, FleetRefusal>>;
   reply(crewToken: string, reply: Reply): Promise<Result<void, FleetRefusal>>;
   ack(crewToken: string, deliveryId: DeliveryId): Promise<Result<void, FleetRefusal>>;
   handled(crewToken: string, deliveryId: DeliveryId): Promise<Result<void, FleetRefusal>>;
@@ -52,13 +56,14 @@ export interface ProxyShipCrew {
  * - notSent: the server was not reached, so nothing ran;
  * - answered: the server answered, and its reply is kept until it is sent;
  * - mayHaveRun: sent with no answer, and its tool is not marked repeatable;
+ * - sent: the fleet durably accepted the reply, and reporting can resume;
  * - done: replied, acknowledged and handled.
  */
 export interface Call {
   readonly deliveryId: DeliveryId;
   readonly fleetId: FleetId;
   readonly party: string;
-  readonly state: 'calling' | 'notSent' | 'answered' | 'mayHaveRun' | 'done';
+  readonly state: 'calling' | 'notSent' | 'answered' | 'sent' | 'mayHaveRun' | 'done';
   readonly reply: Reply | null;
 }
 
@@ -66,6 +71,7 @@ export interface Call {
 export interface CallStore {
   find(deliveryId: DeliveryId): Promise<Call | undefined>;
   save(call: Call): Promise<void>;
+  sent(scope: { fleetId: FleetId; party: string; limit: number; excluding: readonly DeliveryId[] }): Promise<Call[]>;
 }
 
 /**
@@ -85,6 +91,35 @@ const MCP_CHANNEL = 'mcp';
 /** The reason a call that may have run is not handled, as Needs attention shows it. */
 export const MAY_HAVE_RUN = 'The call may have run; its answer was lost. Check the outside system, then resend or dismiss.';
 
+// The public core package does not export PutMediaRefusal. Mirror its wire codes here.
+type PutMediaRefusal =
+  | 'MEDIA_NOT_AVAILABLE' | 'INVALID_CONTENT_TYPE' | 'INVALID_MEDIA_NAME'
+  | 'INVALID_IDEMPOTENCY_KEY' | 'INVALID_MEDIA_LENGTH' | 'MEDIA_TOO_LARGE'
+  | 'MEDIA_STORAGE_LIMIT' | 'MEDIA_LENGTH_MISMATCH' | 'MEDIA_STORE_UNAVAILABLE'
+  | 'IDEMPOTENCY_KEY_REUSED' | 'MEDIA_TRANSFERS_BUSY' | 'KEY_UNAVAILABLE';
+
+const PUT_REFUSALS = {
+  MEDIA_NOT_AVAILABLE: false,
+  INVALID_CONTENT_TYPE: false,
+  INVALID_MEDIA_NAME: false,
+  INVALID_IDEMPOTENCY_KEY: false,
+  INVALID_MEDIA_LENGTH: false,
+  MEDIA_TOO_LARGE: false,
+  MEDIA_STORAGE_LIMIT: false,
+  MEDIA_LENGTH_MISMATCH: true,
+  MEDIA_STORE_UNAVAILABLE: true,
+  IDEMPOTENCY_KEY_REUSED: false,
+  MEDIA_TRANSFERS_BUSY: true,
+  KEY_UNAVAILABLE: true,
+} satisfies Record<PutMediaRefusal, boolean>;
+
+const RETRYABLE_PUT_REFUSALS = new Set([
+  ...Object.entries(PUT_REFUSALS).filter(([, shouldRetry]) => shouldRetry).map(([code]) => code),
+  'UNAVAILABLE', 'SERVICE_UNAVAILABLE', 'LEASE_ENDED',
+]);
+
+const MEDIA_REFUSAL_MESSAGE_MAX_LENGTH = 512;
+
 const AGAIN = { kind: 'again' } as const;
 
 function isArguments(value: unknown): value is Record<string, unknown> {
@@ -98,10 +133,6 @@ function argumentsOf(payload: string): Record<string, unknown> | undefined {
   } catch {
     return undefined;
   }
-}
-
-function errorResult(text: string): ToolResult {
-  return { content: [{ type: 'text', text }], isError: true };
 }
 
 /** The reply carrying a tool's result; one too large for a message is replaced by an error result that says so. */
@@ -152,22 +183,64 @@ export function createHandCall(deps: {
   checkScopes: CheckRequiredScopes;
   grantCalls: GrantCalls;
   timeoutMs: number;
-}): HandCall {
-  return async ({ party, delivery }) => {
+}): HandCall & { resumeReports: (party: McpServerParty, space: { limit: number; excluding: readonly DeliveryId[] }) => Promise<{ deliveryId: DeliveryId; hand: () => Promise<HandOutcome> }[]> } {
+  const report = async (crewToken: string, call: Call): Promise<HandOutcome> => {
+    if (!(await deps.crew.ack(crewToken, call.deliveryId)).isOk || !(await deps.crew.handled(crewToken, call.deliveryId)).isOk) {
+      return AGAIN;
+    }
+    await deps.calls.save({ ...call, state: 'done' });
+    return { kind: 'handled' };
+  };
+  const resumeReports = async (party: McpServerParty, space: { limit: number; excluding: readonly DeliveryId[] }) => {
+    const crewToken = party.crewToken;
+    if (crewToken === null) {
+      return [];
+    }
+    const sent = await deps.calls.sent({ fleetId: party.fleetId, party: party.name, ...space });
+    return sent.map((call) => ({ deliveryId: call.deliveryId, hand: () => report(crewToken, call) }));
+  };
+  const hand: HandCall = async ({ party, delivery }) => {
     const crewToken = party.crewToken;
     if (crewToken === null) {
       return AGAIN;
     }
     const kept = { deliveryId: delivery.deliveryId, fleetId: party.fleetId, party: party.name };
 
-    const finish = async (reply: Reply): Promise<HandOutcome> => {
-      for (const step of [() => deps.crew.reply(crewToken, reply), () => deps.crew.ack(crewToken, delivery.deliveryId), () => deps.crew.handled(crewToken, delivery.deliveryId)]) {
-        if (!(await step()).isOk) {
-          return AGAIN;
+    const keepReply = (reply: Reply): Promise<void> => deps.calls.save({ ...kept, state: 'answered', reply });
+    const finish = async (saved: Reply): Promise<HandOutcome> => {
+      const { uploadPlan, ...base } = saved;
+      let reply = base;
+      if (uploadPlan) {
+        const attachments = [...uploadPlan.attachments];
+        const media: MediaId[] = [];
+        for (const [ordinal, attachment] of attachments.entries()) {
+          if (attachment.mediaId !== undefined) {
+            media.push(attachment.mediaId);
+            continue;
+          }
+          const put = await deps.crew.putMedia(crewToken, { ...attachment, idempotencyKey: `${base.idempotencyKey}:media:${String(ordinal)}` });
+          if (!put.isOk) {
+            if (RETRYABLE_PUT_REFUSALS.has(put.error.code)) {
+              return AGAIN;
+            }
+            reply = { ...base, payload: JSON.stringify(errorResult(`Could not store tool result media: ${put.error.message.slice(0, MEDIA_REFUSAL_MESSAGE_MAX_LENGTH)}`)) };
+            break;
+          }
+          media.push(put.value);
+          attachments[ordinal] = { ...attachment, data: '', mediaId: put.value };
+          await keepReply({ ...base, uploadPlan: { ...uploadPlan, attachments: [...attachments] } });
+        }
+        if (media.length === attachments.length) {
+          reply = { ...base, payload: payloadWithMedia({ ...uploadPlan, attachments }), media };
         }
       }
-      await deps.calls.save({ ...kept, state: 'done', reply });
-      return { kind: 'handled' };
+      await keepReply(reply);
+      if (!(await deps.crew.reply(crewToken, reply)).isOk) {
+        return AGAIN;
+      }
+      const sent: Call = { ...kept, state: 'sent', reply };
+      await deps.calls.save(sent);
+      return report(crewToken, sent);
     };
     const mayHaveRun = async (): Promise<HandOutcome> => {
       await deps.calls.save({ ...kept, state: 'mayHaveRun', reply: null });
@@ -179,6 +252,9 @@ export function createHandCall(deps: {
     const call = await deps.calls.find(delivery.deliveryId);
     if (call?.state === 'mayHaveRun') {
       return mayHaveRun();
+    }
+    if (call?.state === 'sent' || call?.state === 'done') {
+      return report(crewToken, call);
     }
     if (call?.reply) {
       return finish(call.reply);
@@ -223,7 +299,6 @@ export function createHandCall(deps: {
           return AGAIN;
         case 'refused': {
           const reply = resultReply(delivery, { tool, result: found.result });
-          await deps.calls.save({ ...kept, state: 'answered', reply });
           return finish(reply);
         }
         case 'granted':
@@ -243,8 +318,12 @@ export function createHandCall(deps: {
     const outcome = await callTool({ name: tool, arguments: args, timeoutMs: deps.timeoutMs });
     switch (outcome.kind) {
       case 'answered': {
-        const reply = resultReply(delivery, { tool, result: outcome.result });
-        await deps.calls.save({ ...kept, state: 'answered', reply });
+        const classified = classifyResult(outcome.result);
+        const base = resultReply(delivery, { tool, result: classified.result });
+        const reply = classified.attachments.length === 0 ? base : { ...base, payload: '', uploadPlan: classified };
+        if (reply.uploadPlan) {
+          await keepReply(reply);
+        }
         return finish(reply);
       }
       case 'notSent':
@@ -254,5 +333,6 @@ export function createHandCall(deps: {
         return isRepeatable ? AGAIN : mayHaveRun();
     }
   };
+  return Object.assign(hand, { resumeReports });
 }
 
