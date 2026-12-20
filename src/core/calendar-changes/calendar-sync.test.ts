@@ -1,0 +1,40 @@
+import { expect, it } from 'vitest';
+
+import { FLEET_ID, SHIP_ID } from '../../../test/support/fleet-fakes.js';
+import { MATHILDE_SHIP_ID } from '../../../test/support/party-grant-fakes.js';
+import { createCalendarSync } from './calendar-sync.js';
+import type { CalendarSubscription } from './subscriptions.js';
+
+const at = new Date('2026-12-20T12:00:00Z');
+const subscription: CalendarSubscription = {
+  id: 'a72e56cb-9fac-43a8-b823-dff913292fb1', fleetId: FLEET_ID, subscriberShipId: SHIP_ID, party: 'calendar',
+  calendarId: 'calendar@example.test', binding: { personShipId: MATHILDE_SHIP_ID, proxyShipId: SHIP_ID, signedInAt: at },
+  syncToken: 'expired-position', nextCheckAt: at, missedAt: null, refusal: null,
+};
+
+it('records a missed window and rebuilds the baseline after a sync token expires', async () => {
+  const state = { token: subscription.syncToken, missedAt: null as Date | null };
+  const sync = createCalendarSync({
+    clock: { now: () => at },
+    list: ({ syncToken }) => Promise.resolve(syncToken === 'expired-position' ? { kind: 'invalidSyncToken' } : {
+      kind: 'page', canReadEvents: true, events: [{ id: 'history-1', etag: '"1"' }], syncToken: 'fresh-position',
+    }),
+    subscriptions: {
+      reset: (_id, change) => {
+        state.missedAt = change.at;
+        state.token = null;
+        return Promise.resolve(true);
+      },
+      known: () => Promise.resolve(new Map()),
+      advance: (_id, change) => {
+        expect(change.pending).toEqual([]);
+        expect(change.references).toEqual([{ eventId: 'history-1', version: '"1"' }]);
+        state.token = change.to;
+        return Promise.resolve(true);
+      },
+    },
+    hash: (text) => text,
+  });
+  await expect(sync({ subscription, accessToken: 'fixture', resourceId: 'calendar-resource' })).resolves.toBe('current');
+  expect(state).toEqual({ token: 'fresh-position', missedAt: at });
+});
