@@ -4,7 +4,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 
 import { sha256RequestHasher } from './adapters/crypto/request-hasher.js';
-import { createCalendarApi } from './adapters/google-calendar/calendar-api.js';
+import type { createCalendarApi } from './adapters/google-calendar/calendar-api.js';
 import { registerCalendarRoutes } from './adapters/http/calendar-routes.js';
 import { createPrismaCalendarChannels } from './adapters/prisma/calendar-channels.js';
 import { createPrismaCalendarSubscriptions } from './adapters/prisma/calendar-subscriptions.js';
@@ -30,6 +30,7 @@ const VERIFICATION_BYTES = 32;
 export function setupCalendarChanges(deps: {
   server: FastifyInstance;
   db: PrismaClient;
+  provider: ReturnType<typeof createCalendarApi>;
   publicUrl: string;
   clock: Clock;
   connections: Pick<ConnectionStore, 'connected'>;
@@ -40,7 +41,7 @@ export function setupCalendarChanges(deps: {
 }) {
   const subscriptions = createPrismaCalendarSubscriptions(deps.db);
   const channels = createPrismaCalendarChannels(deps.db);
-  const provider = createCalendarApi();
+  const { provider } = deps;
   const hash = (value: string) => sha256RequestHasher.hash(value);
   const callbackUrl = `${deps.publicUrl.replace(/\/$/u, '')}/webhooks/calendar`;
   const authorize: Parameters<typeof createCalendarService>[0]['authorize'] = async (subscription) => {

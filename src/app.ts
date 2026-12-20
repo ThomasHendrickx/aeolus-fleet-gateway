@@ -75,6 +75,7 @@ import { createReadPartyTools } from './core/parties/read-party-tools.js';
 import { createGrantCalls } from './core/mcp-out/grant-calls.js';
 import { createHandCall } from './core/mcp-out/hand-call.js';
 import { setupCalendarChanges } from './calendar-changes.js';
+import { createCalendarApi } from './adapters/google-calendar/calendar-api.js';
 import { createCalendarAuthority } from './core/calendar-changes/calendar-authority.js';
 import { createCallGrantOf } from './core/party-grants/call-grant.js';
 import { createRefreshGrant } from './core/party-grants/refresh-grant.js';
@@ -1070,7 +1071,7 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
   const credentialOf = createCredentialOf({ connections });
   const authenticateActor = createAuthenticateActor({ authenticateOperator, door, connections, accountOf });
   const calendarChanges = setupCalendarChanges({
-    server, db: prisma, publicUrl: issuer, clock, connections, authenticate: authenticateActor, refreshGrant, sender: door,
+    server, db: prisma, publicUrl: issuer, clock, connections, authenticate: authenticateActor, refreshGrant, sender: door, provider: createCalendarApi(),
     authorityOf: createCalendarAuthority({
       connections, parties, reach: door, callGrantOf: createCallGrantOf({ connections, door, grants: partyGrants }),
       outsideParties: { isOn: async (fleetId) => await isServed(fleetId) && await servesOutsideParties(fleetId) },

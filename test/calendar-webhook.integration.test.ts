@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { createCalendarApi } from '../src/adapters/google-calendar/calendar-api.js';
 import { createPrismaClient, type PrismaClient } from '../src/adapters/prisma/client.js';
-import { setupCalendarChangesWithProvider } from '../src/calendar-changes.js';
+import { setupCalendarChanges } from '../src/calendar-changes.js';
 import { err, ok } from '../src/core/shared/result.js';
 import { migratedDatabase } from './support/database.js';
 import { FLEET_ID, SHIP_ID } from './support/fleet-fakes.js';
@@ -42,7 +42,7 @@ it('delivers only to the matching subscriber and retries an outstanding send aft
       nextSyncToken: isBaseline ? 'baseline' : 'position-2',
     }));
   });
-  const worker = setupCalendarChangesWithProvider({
+  const worker = setupCalendarChanges({
     server: app, db: prisma, publicUrl: 'https://gateway.example.test', clock: { now: () => now }, provider,
     connections: { connected: () => Promise.resolve([]) },
     authenticate: ({ crewToken }) => Promise.resolve(ok({
