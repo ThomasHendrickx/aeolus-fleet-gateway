@@ -1,6 +1,7 @@
 /** Classify the entire tool result before making any fleet calls. */
 import { MEDIA_FILE_MAX_BYTES, MEDIA_NAME_MAX_LENGTH, PAYLOAD_MAX_BYTES, contentTypeSchema, payloadBytes, type MediaId } from '@aeolus-fleet/common';
 
+import { errorResult } from './error-result.js';
 import type { ToolResult } from './ports.js';
 
 export interface ResultAttachment {
@@ -66,10 +67,6 @@ function fileOf(value: unknown): { data: unknown; contentType: unknown; name: un
   }
 }
 
-export function errorResult(text: string): ToolResult {
-  return { content: [{ type: 'text', text }], isError: true };
-}
-
 export function payloadWithMedia({ result, attachments }: ResultMedia): string {
   const content = [...result.content];
   for (const { index, mediaId, contentType, name } of attachments) {
@@ -100,6 +97,10 @@ export function classifyResult(result: ToolResult): ResultMedia {
     }
     const supplied = typeof file.name === 'string' ? file.name.trim() : '';
     const name = supplied.length > 0 && supplied.length <= MEDIA_NAME_MAX_LENGTH && !/[\p{Cc}\p{Cs}]/u.test(supplied) ? supplied : `part-${String(index + 1)}`;
+    if (bytes === 0) {
+      content[index] = { type: 'text', text: `${name} was empty.` };
+      continue;
+    }
     attachments.push({ index, name, contentType, data, encoding: 'base64' });
     content[index] = null;
   }
@@ -111,10 +112,11 @@ export function classifyResult(result: ToolResult): ResultMedia {
     const bytes = payloadBytes(payloadWithMedia(plan));
     return bytes <= PAYLOAD_MAX_BYTES ? plan : fail(`The tool result after extracting files is ${String(bytes)} bytes, over the ${String(PAYLOAD_MAX_BYTES)} byte message limit.`);
   }
-  const data = JSON.stringify(result);
+  const inlineResult = { ...result, content };
+  const data = JSON.stringify(inlineResult);
   const bytes = payloadBytes(data);
   if (bytes <= PAYLOAD_MAX_BYTES) {
-    return { result, attachments: [] };
+    return { result: inlineResult, attachments: [] };
   }
   if (bytes > MEDIA_FILE_MAX_BYTES) {
     return fail(`The tool result is ${String(bytes)} bytes as JSON, over the ${String(MEDIA_FILE_MAX_BYTES)} byte media limit.`);

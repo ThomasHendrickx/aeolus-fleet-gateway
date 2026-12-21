@@ -21,6 +21,7 @@ export function createCalendarService(deps: {
   newVerification: () => string;
   hash: (text: string) => string;
   authorize: (key: CalendarSubscriptionKey & { binding?: CalendarGrantBinding }) => Promise<Authority>;
+  authorizeCleanup: (subscription: CalendarSubscription) => Promise<{ kind: 'authorized'; accessToken: string } | Unsuccessful>;
   subscriptions: Pick<CalendarSubscriptions, 'add' | 'get' | 'find' | 'remove' | 'refuse' | 'schedule' | 'locked'>;
   channels: Pick<CalendarChannels, 'forSubscription' | 'stage' | 'bind' | 'remove'>;
   provider: {
@@ -37,6 +38,40 @@ export function createCalendarService(deps: {
         (await deps.provider.stop({ accessToken, channelId: id, resourceId })).kind === 'stopped') {
       await deps.channels.remove({ fleetId, id });
     }
+  }
+
+  async function stopAll(subscription: CalendarSubscription, accessToken?: string): Promise<boolean> {
+    const channels = await deps.channels.forSubscription({ fleetId: subscription.fleetId, id: subscription.id });
+    const live = [];
+    for (const channel of channels) {
+      if (channel.resourceId === null || channel.expiresAt <= deps.clock.now()) {
+        await deps.channels.remove({ fleetId: channel.fleetId, id: channel.id });
+      } else {
+        live.push({ fleetId: channel.fleetId, id: channel.id, resourceId: channel.resourceId });
+      }
+    }
+    if (live.length === 0) return true;
+    const access = accessToken === undefined ? await deps.authorizeCleanup(subscription) : { kind: 'authorized' as const, accessToken };
+    if (access.kind === 'unavailable') return false;
+    let isComplete = true;
+    for (const { fleetId, id, resourceId } of live) {
+      const result = access.kind === 'authorized'
+        ? await deps.provider.stop({ accessToken: access.accessToken, channelId: id, resourceId })
+        : access;
+      if (result.kind === 'unavailable') {
+        isComplete = false;
+      } else {
+        // A removed grant or a definite Google refusal leaves expiry as the only way to end the watch.
+        await deps.channels.remove({ fleetId, id });
+      }
+    }
+    return isComplete;
+  }
+
+  async function refuse(subscription: CalendarSubscription, { reason, accessToken }: { reason: string; accessToken?: string }): Promise<'refused'> {
+    await deps.subscriptions.refuse({ fleetId: subscription.fleetId, id: subscription.id }, reason);
+    await stopAll(subscription, accessToken);
+    return 'refused';
   }
 
   async function watch(subscription: CalendarSubscription, accessToken: string): Promise<Watch> {
@@ -58,13 +93,15 @@ export function createCalendarService(deps: {
     return await deps.subscriptions.locked(id, async (): Promise<Reconciled> => {
       const subscription = await deps.subscriptions.get(id);
       if (subscription === undefined) return 'accepted';
-      if (subscription.refusal !== null) return 'refused';
       await deps.subscriptions.schedule(id, after(RETRY_AFTER_MS));
+      if (subscription.refusal !== null) {
+        await stopAll(subscription);
+        return 'refused';
+      }
       const authority = await deps.authorize(subscription);
       if (authority.kind === 'unavailable') return 'unavailable';
       if (authority.kind === 'refused') {
-        await deps.subscriptions.refuse(id, 'The subscription lost authority');
-        return 'refused';
+        return refuse(subscription, { reason: 'The subscription lost authority' });
       }
       const { accessToken } = authority;
       const channels = await deps.channels.forSubscription(id);
@@ -74,16 +111,15 @@ export function createCalendarService(deps: {
         : await watch(subscription, accessToken);
       if (watched.kind === 'unavailable') return 'unavailable';
       if (watched.kind === 'refused') {
-        await deps.subscriptions.refuse(id, 'Google refused the Calendar watch');
-        return 'refused';
+        return refuse(subscription, { reason: 'Google refused the Calendar watch', accessToken });
       }
       const scanned = await deps.sync({ subscription, accessToken, resourceId: watched.resourceId, providerCalendarId: watched.providerCalendarId });
       if (scanned === 'unavailable') return 'unavailable';
       if (scanned === 'refused') {
-        await deps.subscriptions.refuse(id, 'Google refused access to Calendar changes');
-        return 'refused';
+        return refuse(subscription, { reason: 'Google refused access to Calendar changes', accessToken });
       }
       const delivered = await deps.deliver(subscription);
+      if (delivered === 'refused') await stopAll(subscription, accessToken);
       if (delivered !== 'accepted') return delivered;
       await deps.subscriptions.schedule(id, new Date(watched.expiresAt.getTime() - RENEW_AHEAD_MS));
       for (const previous of channels) {
@@ -107,12 +143,10 @@ export function createCalendarService(deps: {
       if (stored === undefined) return 'accepted';
       const id = { fleetId: stored.fleetId, id: stored.id };
       return await deps.subscriptions.locked(id, async (): Promise<Reconciled> => {
-        const channels = await deps.channels.forSubscription(id);
-        const authority = await deps.authorize(stored);
+        const subscription = await deps.subscriptions.get(id);
+        if (subscription === undefined) return 'accepted';
+        if (!(await stopAll(subscription))) return 'unavailable';
         await deps.subscriptions.remove(id);
-        if (authority.kind === 'authorized') {
-          for (const channel of channels) await stop(channel, authority.accessToken);
-        }
         return 'accepted';
       }) ?? 'unavailable';
     },

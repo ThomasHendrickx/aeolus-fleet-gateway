@@ -2,8 +2,17 @@ import { idSchema } from '@aeolus-fleet/common';
 import { Prisma } from './generated/client.js';
 import { z } from 'zod';
 
-import type { Call, CallStore } from '../../core/mcp-out/hand-call.js';
+import type { Call, CallStore, Reply } from '../../core/mcp-out/hand-call.js';
 import type { Db } from './client.js';
+
+type UploadPlan = NonNullable<Reply['uploadPlan']>;
+type MediaPart = UploadPlan['attachments'][number];
+// File data lives in CallMedia. Older saved replies may still carry it inline.
+type StoredReply = Omit<Reply, 'uploadPlan'> & {
+  readonly uploadPlan?: Omit<UploadPlan, 'attachments'> & {
+    readonly attachments: readonly (Omit<MediaPart, 'data'> & { readonly data?: string })[];
+  };
+};
 
 const replySchema = z.object({
   to: idSchema('ship'),
@@ -23,7 +32,7 @@ const replySchema = z.object({
       mediaId: idSchema('media').optional(),
     })),
   }).optional(),
-});
+}) satisfies z.ZodType<StoredReply>;
 
 const jsonObjectSchema = z.record(z.string(), z.json());
 
