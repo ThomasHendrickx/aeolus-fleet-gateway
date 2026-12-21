@@ -60,3 +60,29 @@ it('stops an unused Drive channel using the bound resource', async () => {
   expect(await api.stop({ accessToken: 'test-access', channelId: 'channel', resourceId: 'drive-feed' }))
     .toEqual({ kind: 'stopped' });
 });
+
+it.each(['userRateLimitExceeded', 'rateLimitExceeded'])('keeps %s transient and honours Retry-After', async (reason) => {
+  let now = Date.parse('2026-12-20T12:00:00Z');
+  let requests = 0;
+  const api = createDriveApi(() => {
+    requests += 1;
+    return Promise.resolve(requests === 1
+      ? Response.json({ error: { errors: [{ reason }] } }, { status: 403, headers: { 'Retry-After': '60' } })
+      : Response.json({ newStartPageToken: 'next' }));
+  }, () => now);
+  const input = { accessToken: 'fixture', pageToken: 'saved' };
+
+  await expect(api.list(input)).resolves.toEqual({ kind: 'unavailable' });
+  now += 59_000;
+  await expect(api.list(input)).resolves.toEqual({ kind: 'unavailable' });
+  expect(requests).toBe(1);
+  now += 1_000;
+  await expect(api.list(input)).resolves.toMatchObject({ kind: 'page', nextPosition: 'next' });
+});
+
+it('treats a definite Drive permission refusal as permanent', async () => {
+  const api = createDriveApi(() => Promise.resolve(Response.json({
+    error: { errors: [{ reason: 'insufficientFilePermissions' }] },
+  }, { status: 403 })));
+  await expect(api.list({ accessToken: 'fixture', pageToken: 'saved' })).resolves.toEqual({ kind: 'refused' });
+});
