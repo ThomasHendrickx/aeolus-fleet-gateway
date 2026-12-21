@@ -86,3 +86,61 @@ it('treats a definite Drive permission refusal as permanent', async () => {
   }, { status: 403 })));
   await expect(api.list({ accessToken: 'fixture', pageToken: 'saved' })).resolves.toEqual({ kind: 'refused' });
 });
+
+it('retries a transient Drive baseline request and returns its position', async () => {
+  let requests = 0;
+  const api = createDriveApi(() => {
+    requests += 1;
+    return Promise.resolve(requests === 1
+      ? new Response(null, { status: 503 })
+      : Response.json({ startPageToken: 'recovered' }));
+  });
+
+  await expect(api.start({ accessToken: 'fixture' })).resolves.toEqual({ kind: 'position', pageToken: 'recovered' });
+  expect(requests).toBe(2);
+});
+
+it.each(['seconds', 'HTTP date'])('waits for Retry-After in %s before retrying Drive list', async (format) => {
+  let now = Date.parse('2026-12-20T12:00:00Z');
+  const earliestRetry = now + 1_000;
+  const requestTimes: number[] = [];
+  const retryAfter = format === 'seconds' ? '1' : new Date(earliestRetry).toUTCString();
+  const api = createDriveApi(() => {
+    requestTimes.push(now);
+    return Promise.resolve(requestTimes.length === 1
+      ? new Response(null, { status: 429, headers: { 'Retry-After': retryAfter } })
+      : Response.json({ newStartPageToken: 'next' }));
+  }, () => now, (delay) => {
+    now += delay;
+    return Promise.resolve();
+  });
+
+  await expect(api.list({ accessToken: 'fixture', pageToken: 'saved' })).resolves.toMatchObject({ kind: 'page', nextPosition: 'next' });
+  expect(requestTimes).toHaveLength(2);
+  expect(requestTimes.at(1)).toBeGreaterThanOrEqual(earliestRetry);
+});
+
+it('stops retrying a persistently failing Drive list after three attempts', async () => {
+  let requests = 0;
+  const api = createDriveApi(() => {
+    requests += 1;
+    return Promise.reject(new TypeError('Connection reset'));
+  });
+
+  await expect(api.list({ accessToken: 'fixture', pageToken: 'saved' })).resolves.toEqual({ kind: 'unavailable' });
+  expect(requests).toBe(3);
+});
+
+it('does not repeat a Drive watch when Google is unavailable', async () => {
+  let requests = 0;
+  const api = createDriveApi(() => {
+    requests += 1;
+    return Promise.resolve(new Response(null, { status: 503 }));
+  });
+
+  await expect(api.watch({
+    accessToken: 'fixture', pageToken: 'saved', channelId: 'channel',
+    callbackUrl: 'https://gateway.example/webhooks/drive', verification: 'verification',
+  })).resolves.toEqual({ kind: 'unavailable' });
+  expect(requests).toBe(1);
+});
