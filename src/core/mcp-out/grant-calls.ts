@@ -1,5 +1,6 @@
 import type { FleetId, ShipId } from '@aeolus-fleet/common';
 
+import { errorResult } from './error-result.js';
 import type { CallGrantOf, CallPerson } from '../party-grants/call-grant.js';
 import { isNearItsEnd, isUsable, type PartyGrant } from '../party-grants/party-grant.js';
 import type { PartyGrants } from '../party-grants/ports.js';
@@ -37,10 +38,6 @@ export interface GrantCalls {
   grantOf(call: { server: SignInServerCalled; senderShipId: ShipId }): Promise<GrantFound>;
   /** Calls the tool under the grant; an outcome the gateway answers in the server's place is an answered error result. */
   callUnder(granted: GrantedCall, call: ToolCall): Promise<ToolCallOutcome>;
-}
-
-function errorResult(text: string): ToolResult {
-  return { content: [{ type: 'text', text }], isError: true };
 }
 
 /**

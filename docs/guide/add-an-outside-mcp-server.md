@@ -170,6 +170,19 @@ The gateway keeps every call, so a restart neither loses one nor makes one twice
 
 On the server's page, a person with the scope for it can change the proxy ship's owner (`fleet:owner`), change its scopes (`scopes:grant`, only scopes they hold), or retire it (`fleet:manage`). Retiring it ends every sign-in to it. Adding it again is a new request.
 
+## Files in a tool result
+
+An MCP result reply names files on its fleet message in part order. Each file
+part in the JSON reply becomes a link such as
+`{"type":"resource_link","uri":"aeolus-media:med_…","mimeType":"application/pdf","name":"report.pdf"}`.
+Use the reply's message ID and the selected media ID with
+`POST /api/v1/ship/media` as a ship that can read the reply. Reading the
+message returns media metadata. The media call returns the file bytes.
+
+A file-free result over 256 KB is sent as one `application/json` file named
+`result.json` with the complete result. Each reply can name up to 10 files,
+with at most 25 MB per file.
+
 ## If something does not work
 
 | What you see | What to do |
@@ -186,16 +199,3 @@ On the server's page, a person with the scope for it can change the proxy ship's
 
 - [Use your fleet from a chat](https://aeolus-fleet.dev/docs/use-your-fleet-from-a-chat/): sign in from a chat, where you ask for a server.
 - [Bridge and the app](https://aeolus-fleet.dev/docs/bridge-and-the-app/): where the requests, the steps and the server's page live.
-
-### Files in a tool result
-
-An MCP result reply names files on its fleet message in part order. Each file
-part in the JSON reply becomes a link such as
-`{"type":"resource_link","uri":"aeolus-media:med_…","mimeType":"application/pdf","name":"report.pdf"}`.
-Use the reply's message ID and the selected media ID with
-`POST /api/v1/ship/media` as a ship that can read the reply. Reading the
-message returns media metadata. The media call returns the file bytes.
-
-A file-free result over 256 KB is sent as one `application/json` file named
-`result.json` with the complete result. Each reply can name up to 10 files,
-with at most 25 MB per file.
