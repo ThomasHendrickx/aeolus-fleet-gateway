@@ -1,3 +1,5 @@
+import { createReportCall } from './report-call.js';
+import { errorResult } from './error-result.js';
 import { PAYLOAD_MAX_BYTES, payloadBytes, type DeliveryId, type FleetId, type MediaId, type MessageId, type ShipId } from '@aeolus-fleet/common';
 
 import type { FleetRefusal } from '../connection/ports.js';
@@ -10,7 +12,7 @@ import type { Result } from '../shared/result.js';
 import { toolCalledBy, toolInputType, toolResultType } from './content-types.js';
 import type { GrantCalls } from './grant-calls.js';
 import type { McpServers, ToolCall, ToolCallOutcome, ToolResult } from './ports.js';
-import { classifyResult, errorResult, payloadWithMedia, type ResultAttachment, type ResultMedia } from './result-media.js';
+import { classifyResult, payloadWithMedia, type ResultAttachment, type ResultMedia } from './result-media.js';
 import type { ToolMarks } from './state-party.js';
 
 /** A delivery to a proxy ship, as its pushReceive hands it: received, or handed before under this lease with its last number. */
@@ -183,23 +185,9 @@ export function createHandCall(deps: {
   checkScopes: CheckRequiredScopes;
   grantCalls: GrantCalls;
   timeoutMs: number;
-}): HandCall & { resumeReports: (party: McpServerParty, space: { limit: number; excluding: readonly DeliveryId[] }) => Promise<{ deliveryId: DeliveryId; hand: () => Promise<HandOutcome> }[]> } {
-  const report = async (crewToken: string, call: Call): Promise<HandOutcome> => {
-    if (!(await deps.crew.ack(crewToken, call.deliveryId)).isOk || !(await deps.crew.handled(crewToken, call.deliveryId)).isOk) {
-      return AGAIN;
-    }
-    await deps.calls.save({ ...call, state: 'done' });
-    return { kind: 'handled' };
-  };
-  const resumeReports = async (party: McpServerParty, space: { limit: number; excluding: readonly DeliveryId[] }) => {
-    const crewToken = party.crewToken;
-    if (crewToken === null) {
-      return [];
-    }
-    const sent = await deps.calls.sent({ fleetId: party.fleetId, party: party.name, ...space });
-    return sent.map((call) => ({ deliveryId: call.deliveryId, hand: () => report(crewToken, call) }));
-  };
-  const hand: HandCall = async ({ party, delivery }) => {
+}): HandCall {
+  const report = createReportCall(deps);
+  return async ({ party, delivery }) => {
     const crewToken = party.crewToken;
     if (crewToken === null) {
       return AGAIN;
@@ -333,6 +321,5 @@ export function createHandCall(deps: {
         return isRepeatable ? AGAIN : mayHaveRun();
     }
   };
-  return Object.assign(hand, { resumeReports });
 }
 

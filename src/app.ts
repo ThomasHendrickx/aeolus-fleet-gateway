@@ -74,6 +74,7 @@ import { createCheckServer } from './core/parties/check-server.js';
 import { createReadPartyTools } from './core/parties/read-party-tools.js';
 import { createGrantCalls } from './core/mcp-out/grant-calls.js';
 import { createHandCall } from './core/mcp-out/hand-call.js';
+import { createResumeReports } from './core/mcp-out/resume-reports.js';
 import { createCallGrantOf } from './core/party-grants/call-grant.js';
 import { createRefreshGrant } from './core/party-grants/refresh-grant.js';
 import { createKeepGrantsAlive } from './core/party-grants/keep-grants-alive.js';
@@ -584,7 +585,8 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
     clock,
     pageUrlOf: partyPageUrl,
   });
-  const handCall = createHandCall({ crew: door, servers, calls: createPrismaCalls(prisma), marks, parties, requirements, checkScopes, grantCalls, timeoutMs: options.toolCallTimeoutMs ?? TOOL_CALL_TIMEOUT_MS });
+  const calls = createPrismaCalls(prisma);
+  const handCall = createHandCall({ crew: door, servers, calls, marks, parties, requirements, checkScopes, grantCalls, timeoutMs: options.toolCallTimeoutMs ?? TOOL_CALL_TIMEOUT_MS });
   const clientCalls = createWakingClientCalls(createPrismaClientCalls(prisma), async (call) => {
     const party = await parties.find(call.fleetId, call.party);
     if (party?.crewToken !== null && party?.crewToken !== undefined) { wakeups.request(party.crewToken); }
@@ -620,7 +622,7 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
     parties,
     stateParty,
     stateA2aAgent,
-    runParty: createRunParty({ wakeups, crew: door, handCall, resumeReports: handCall.resumeReports, sleep, pollMs: POLL_MS, againWaitsMs: AGAIN_WAITS_MS }),
+    runParty: createRunParty({ wakeups, crew: door, handCall, resumeReports: createResumeReports({ crew: door, calls }), sleep, pollMs: POLL_MS, againWaitsMs: AGAIN_WAITS_MS }),
     runA2aAgent: createRunA2aAgent({
       wakeups,
       cards: agentCards,

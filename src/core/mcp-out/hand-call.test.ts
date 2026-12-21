@@ -12,6 +12,7 @@ import { createRefreshGrant } from '../party-grants/refresh-grant.js';
 import { createTellSignInNeeded } from '../party-grants/tell-sign-in-needed.js';
 import { createGrantCalls } from './grant-calls.js';
 import { createHandCall } from './hand-call.js';
+import { createResumeReports } from './resume-reports.js';
 
 const CRM: McpServerParty = {
   fleetId: FLEET_ID,
@@ -481,7 +482,7 @@ describe('a message that is no call the server can take', () => {
     expect(crew.log.map(([step]) => step)).toEqual(['handed', 'send', 'ack']);
 
     crew.state.isHandledLost = false;
-    const [report] = await handCall.resumeReports(CRM, { limit: 1, excluding: [] });
+    const [report] = await createResumeReports({ crew, calls })(CRM, { limit: 1, excluding: [] });
     await expect(report?.hand()).resolves.toEqual({ kind: 'handled' });
 
     expect(crew.sent()).toHaveLength(1);
@@ -496,7 +497,7 @@ describe('a message that is no call the server can take', () => {
     await handCall({ party: CRM, delivery });
 
     expect(crew.sent()).toHaveLength(1);
-    await expect(handCall.resumeReports(CRM, { limit: 1, excluding: [] })).resolves.toEqual([]);
+    await expect(createResumeReports({ crew, calls })(CRM, { limit: 1, excluding: [] })).resolves.toEqual([]);
   });
 
   it('describes an empty file in the result and uploads the remaining file', async () => {
