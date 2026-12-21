@@ -90,6 +90,8 @@ function crmServer(crm: MockCrm, options: MockCrmOptions): McpServer {
     mcp.registerTool('export_deal', { description: 'Exports a deal as an image and a document.' }, () => {
       counted('export_deal');
       return { content: [
+        { type: 'image', data: '', mimeType: 'image/png', name: 'empty.png' },
+        { type: 'image', data: '', mimeType: 'image/png' },
         { type: 'image', data: files.image.toString('base64'), mimeType: 'image/png' },
         { type: 'resource', resource: { uri: 'file:///deal.pdf', blob: files.document.toString('base64'), mimeType: 'application/pdf' } },
       ] };

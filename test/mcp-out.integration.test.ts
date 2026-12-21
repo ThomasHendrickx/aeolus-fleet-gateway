@@ -126,11 +126,13 @@ async function needsAttention() {
   return [];
 }
 
-mediaTest('fetches the exact image and document bytes using the tool reply message ID', { timeout: 120_000 }, async () => {
+mediaTest('names empty files and serves the exact bytes of non-empty files in the reply', { timeout: 120_000 }, async () => {
   await approved(await started());
   const request = await callTool('export_deal', {});
   const reply = await receiveOne(fleet, caller.crewToken);
   expect(reply?.inReplyTo).toBe(request);
+  expect(reply?.payload).toContain('"text":"empty.png was empty."');
+  expect(reply?.payload).toContain('"text":"part-2 was empty."');
   expect(reply?.media?.map(({ contentType }) => contentType)).toEqual(['image/png', 'application/pdf']);
 
   if (!reply?.media) {
