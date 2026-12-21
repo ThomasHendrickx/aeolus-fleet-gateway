@@ -96,11 +96,12 @@ export function classifyResult(result: ToolResult): ResultMedia {
       return fail(`Tool result part ${String(index + 1)} contains invalid base64.`);
     }
     const supplied = typeof file.name === 'string' ? file.name.trim() : '';
-    const name = supplied.length > 0 && supplied.length <= MEDIA_NAME_MAX_LENGTH && !/[\p{Cc}\p{Cs}]/u.test(supplied) ? supplied : `part-${String(index + 1)}`;
+    const partLabel = `part-${String(index + 1)}`;
     if (bytes === 0) {
-      content[index] = { type: 'text', text: `${name} was empty.` };
+      content[index] = { type: 'text', text: `${supplied || partLabel} was empty.` };
       continue;
     }
+    const name = supplied.length > 0 && supplied.length <= MEDIA_NAME_MAX_LENGTH && !/[\p{Cc}\p{Cs}]/u.test(supplied) ? supplied : partLabel;
     attachments.push({ index, name, contentType, data, encoding: 'base64' });
     content[index] = null;
   }
