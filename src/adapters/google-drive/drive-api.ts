@@ -4,6 +4,9 @@ import { z } from 'zod';
 const API_URL = 'https://www.googleapis.com/drive/v3/';
 // Leave time for durable reconciliation and delivery within a webhook request.
 const REQUEST_TIMEOUT_MS = 15_000;
+const RATE_LIMIT_REASONS = new Set(['userRateLimitExceeded', 'rateLimitExceeded']);
+const REFUSAL_REASONS = new Set(['forbidden', 'insufficientPermissions', 'insufficientFilePermissions', 'appNotAuthorizedToFile', 'domainPolicy']);
+const googleError = z.object({ error: z.object({ errors: z.array(z.object({ reason: z.string() })) }) });
 const token = z.string().min(1);
 const file = z.object({
   parents: z.array(token).optional(),
@@ -21,14 +24,31 @@ const page = z.object({
   newStartPageToken: token.optional(),
 });
 
-export function createDriveApi(fetchDrive: (url: URL, init: RequestInit) => Promise<Response> = globalThis.fetch) {
+export function createDriveApi(fetchDrive: (url: URL, init: RequestInit) => Promise<Response> = globalThis.fetch, now: () => number = Date.now) {
+  let retryAt = 0;
   function request(url: URL, { accessToken, body }: { accessToken: string; body?: object }): Promise<Response> {
+    if (now() < retryAt) return Promise.resolve(new Response(null, { status: 503 }));
     return fetchDrive(url, {
       headers: { authorization: `Bearer ${accessToken}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       redirect: 'error',
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
     });
+  }
+
+  async function failure(response: Response) {
+    if (response.status === 401 || response.status === 404) return { kind: 'refused' } as const;
+    const parsed = response.status === 403 ? googleError.safeParse(await response.json().catch(() => undefined)) : undefined;
+    const reasons = parsed?.success === true ? parsed.data.error.errors.map(({ reason }) => reason) : [];
+    if (!reasons.some((reason) => RATE_LIMIT_REASONS.has(reason)) && reasons.some((reason) => REFUSAL_REASONS.has(reason))) {
+      return { kind: 'refused' } as const;
+    }
+    const header = response.headers.get('Retry-After');
+    if (header !== null) {
+      const requestedAt = /^\d+$/u.test(header) ? now() + Number(header) * 1_000 : Date.parse(header);
+      if (Number.isFinite(requestedAt)) retryAt = Math.max(retryAt, requestedAt);
+    }
+    return { kind: 'unavailable' } as const;
   }
 
   return {
@@ -101,10 +121,4 @@ export function createDriveApi(fetchDrive: (url: URL, init: RequestInit) => Prom
       }
     },
   };
-}
-
-function failure(response: Response) {
-  return [401, 403, 404].includes(response.status)
-    ? { kind: 'refused' } as const
-    : { kind: 'unavailable' } as const;
 }
