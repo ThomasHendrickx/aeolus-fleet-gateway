@@ -158,7 +158,12 @@ async function listEveryTool(client: Client): Promise<OutsideTool[]> {
 }
 
 async function callOnce(client: Client, call: ToolCall): Promise<ToolCallOutcome> {
-  const answer = callResult.parse(await client.callTool({ name: call.name, arguments: { ...call.arguments } }, { timeout: call.timeoutMs }));
+  // The SDK's default result schema strips filenames from file parts.
+  const answer = await client.request(
+    { method: 'tools/call', params: { name: call.name, arguments: { ...call.arguments } } },
+    callResult,
+    { timeout: call.timeoutMs },
+  );
   return {
     kind: 'answered',
     result: {

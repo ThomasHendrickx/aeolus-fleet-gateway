@@ -75,7 +75,7 @@ export interface MockCrm {
 }
 
 /** A JSON-RPC tools/call request, by the tool it names. */
-const toolCallSchema = z.object({ method: z.literal('tools/call'), params: z.object({ name: z.string() }) });
+const toolCallSchema = z.object({ id: z.union([z.string(), z.number()]).optional(), method: z.literal('tools/call'), params: z.object({ name: z.string() }) });
 
 const textOf = (value: unknown) => [{ type: 'text' as const, text: JSON.stringify(value) }];
 
@@ -85,16 +85,9 @@ function crmServer(crm: MockCrm, options: MockCrmOptions): McpServer {
     crm.calls.set(name, (crm.calls.get(name) ?? 0) + 1);
   };
 
-  const files = options.resultFiles;
-  if (files) {
+  if (options.resultFiles) {
     mcp.registerTool('export_deal', { description: 'Exports a deal as an image and a document.' }, () => {
-      counted('export_deal');
-      return { content: [
-        { type: 'image', data: '', mimeType: 'image/png', name: 'empty.png' },
-        { type: 'image', data: '', mimeType: 'image/png' },
-        { type: 'image', data: files.image.toString('base64'), mimeType: 'image/png' },
-        { type: 'resource', resource: { uri: 'file:///deal.pdf', blob: files.document.toString('base64'), mimeType: 'application/pdf' } },
-      ] };
+      throw new Error('The export fixture answers with its own wire result.');
     });
   }
 
@@ -307,6 +300,17 @@ export async function startMockCrm(options: MockCrmOptions = {}): Promise<MockCr
     const called = toolCallSchema.safeParse(request.body);
     if (called.success && (options.insufficientScopeTools ?? []).includes(called.data.params.name)) {
       return reply.code(HTTP_FORBIDDEN).header('www-authenticate', 'Bearer error="insufficient_scope", scope="crm:write"').send({ error: 'insufficient_scope' });
+    }
+    const files = options.resultFiles;
+    if (files && called.success && called.data.params.name === 'export_deal') {
+      crm.calls.set('export_deal', (crm.calls.get('export_deal') ?? 0) + 1);
+      // The SDK server strips extra content fields. Send the filename on the wire.
+      return reply.send({ jsonrpc: '2.0', id: called.data.id, result: { resultType: 'complete', content: [
+        { type: 'image', data: '', mimeType: 'image/png', name: 'empty.png' },
+        { type: 'image', data: '', mimeType: 'image/png' },
+        { type: 'image', data: files.image.toString('base64'), mimeType: 'image/png' },
+        { type: 'resource', resource: { uri: 'file:///deal.pdf', blob: files.document.toString('base64'), mimeType: 'application/pdf' } },
+      ] } });
     }
     const handler = createMcpHandler(() => crmServer(crm, options));
     return handler.fetch(webRequestOf(request), { parsedBody: request.body });
