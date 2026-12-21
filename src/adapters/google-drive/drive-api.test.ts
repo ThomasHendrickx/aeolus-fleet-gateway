@@ -69,7 +69,7 @@ it.each(['userRateLimitExceeded', 'rateLimitExceeded'])('keeps %s transient and 
     return Promise.resolve(requests === 1
       ? Response.json({ error: { errors: [{ reason }] } }, { status: 403, headers: { 'Retry-After': '60' } })
       : Response.json({ newStartPageToken: 'next' }));
-  }, () => now);
+  }, { now: () => now });
   const input = { accessToken: 'fixture', pageToken: 'saved' };
 
   await expect(api.list(input)).resolves.toEqual({ kind: 'unavailable' });
@@ -110,9 +110,12 @@ it.each(['seconds', 'HTTP date'])('waits for Retry-After in %s before retrying D
     return Promise.resolve(requestTimes.length === 1
       ? new Response(null, { status: 429, headers: { 'Retry-After': retryAfter } })
       : Response.json({ newStartPageToken: 'next' }));
-  }, () => now, (delay) => {
-    now += delay;
-    return Promise.resolve();
+  }, {
+    now: () => now,
+    pause: (delay) => {
+      now += delay;
+      return Promise.resolve();
+    },
   });
 
   await expect(api.list({ accessToken: 'fixture', pageToken: 'saved' })).resolves.toMatchObject({ kind: 'page', nextPosition: 'next' });

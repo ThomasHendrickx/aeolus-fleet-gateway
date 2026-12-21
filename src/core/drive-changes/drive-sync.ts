@@ -38,12 +38,17 @@ export function createDriveSync(deps: {
   }) => Promise<boolean>;
   keyOf: (change: { fileId: string; version: string; time: string }) => string;
 }) {
-  const match = createDriveFolderChange(deps.inspect);
-  return async ({ folderId, position }: { folderId: string; position: string }) => {
+  return async ({ folderId, position, signal }: { folderId: string; position: string; signal?: AbortSignal | undefined }) => {
+    const isExpired = () => signal?.aborted === true;
+    const inspect = (id: string): Promise<ParentLookup> => isExpired()
+      ? Promise.resolve({ kind: 'unavailable' })
+      : deps.inspect(id);
+    const match = createDriveFolderChange(inspect);
     const seen = new Set([position]);
     let from = position;
-    for (;;) {
+    while (!isExpired()) {
       const page = await deps.list(from);
+      if (isExpired()) return 'unavailable';
       if (page.kind !== 'page') return page.kind;
       if (!page.isLastPage && seen.has(page.nextPosition)) return 'unavailable';
       const previous = new Map(await deps.known(page.changes.flatMap(({ fileId }) => fileId === undefined ? [] : [fileId])));
@@ -51,7 +56,7 @@ export function createDriveSync(deps: {
       const updated = new Map<string, Membership>();
       for (const { fileId, file, isRemoved, time } of page.changes) {
         if (fileId === undefined) continue;
-        const eligible = await deps.inspect(fileId);
+        const eligible = await inspect(fileId);
         if (eligible.kind === 'unavailable') return 'unavailable';
         if (eligible.kind === 'unknown') {
           if (previous.has(fileId)) updated.set(fileId, 'unknown');
@@ -69,6 +74,7 @@ export function createDriveSync(deps: {
           pending.push({ fileId, kind: matched.change, idempotencyKey: deps.keyOf({ fileId, version: file?.version ?? time, time }) });
         }
       }
+      if (isExpired()) return 'unavailable';
       if (!(await deps.advance({
         from, to: page.nextPosition, pending,
         membership: [...updated].map(([fileId, membership]) => ({ fileId, membership })),
@@ -77,5 +83,6 @@ export function createDriveSync(deps: {
       seen.add(page.nextPosition);
       from = page.nextPosition;
     }
+    return 'unavailable';
   };
 }

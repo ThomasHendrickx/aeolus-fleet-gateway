@@ -8,6 +8,8 @@ import type { createDriveNotification } from '../../core/drive-changes/drive-not
 import type { createDriveService } from '../../core/drive-changes/drive-service.js';
 
 const DRIVE_WEBHOOK = '/webhooks/drive';
+// Give Google a prompt answer even when a provider or fleet call is still in flight.
+const WEBHOOK_DEADLINE_MS = 5_000;
 const subscription = z.strictObject({ party: z.string().min(1).max(128), folderId: z.string().min(1).max(1024) });
 const headers = z.object({
   'x-goog-channel-id': driveChannelIdSchema,
@@ -46,12 +48,19 @@ export function registerDriveRoutes(server: FastifyInstance, deps: {
     const params = path.safeParse(request.params);
     const notification = headers.safeParse(request.headers);
     if (!params.success || !notification.success) return reply.code(404).send();
-    const result = await deps.notify({
+    const controller = new AbortController();
+    const deadline = Promise.withResolvers<'unavailable'>();
+    const timer = setTimeout(() => {
+      controller.abort();
+      deadline.resolve('unavailable');
+    }, WEBHOOK_DEADLINE_MS);
+    const notified = deps.notify({
       fleetId: params.data.fleetId,
       channelId: notification.data['x-goog-channel-id'],
       verification: notification.data['x-goog-channel-token'],
       resourceId: notification.data['x-goog-resource-id'],
-    });
+    }, controller.signal);
+    const result = await Promise.race([notified, deadline.promise]).finally(() => { clearTimeout(timer); });
     if (result === 'unknown') return reply.code(404).send();
     if (result === 'unavailable') return reply.code(503).send();
     if (result === 'refused') return reply.code(403).send();

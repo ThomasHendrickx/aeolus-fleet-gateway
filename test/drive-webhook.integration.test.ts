@@ -294,7 +294,7 @@ it.each(['first send', 'retry'] as const)('withholds Drive references that becom
 
 it('answers a stalled Drive webhook and resumes from its committed page after restart', async () => {
   const drive = await aDrive('deadline');
-  const continuation = Promise.withResolvers<void>();
+  const continuation = Promise.withResolvers<undefined>();
   let request: PromiseLike<{ statusCode: number }> | undefined;
   try {
     expect((await drive.subscribe('one', drive.firstToken)).statusCode).toBe(204);
@@ -306,7 +306,7 @@ it('answers a stalled Drive webhook and resumes from its committed page after re
     expect(response).toMatchObject({ statusCode: 503 });
     expect(await prisma.drivePendingSend.count({ where: { fleetId: drive.fleetId } })).toBe(1);
 
-    continuation.resolve();
+    continuation.resolve(undefined);
     await drive.restart();
     drive.state.now = new Date(start.getTime() + 60_000);
     drive.startWorker();
@@ -315,7 +315,7 @@ it('answers a stalled Drive webhook and resumes from its committed page after re
     });
     expect(drive.positions).toEqual(['baseline', 'baseline', 'continuation', 'continuation']);
   } finally {
-    continuation.resolve();
+    continuation.resolve(undefined);
     await request;
     await drive.close();
   }
