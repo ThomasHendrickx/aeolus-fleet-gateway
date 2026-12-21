@@ -18,6 +18,7 @@ Tests:
 - Integration: `test/*.integration.test.ts`, one Testcontainers Postgres 16 per run, each file its own database. A real core runs from the `@aeolus-fleet/core` devDependency's `aeolus-core` bin against it (`test/support/`).
 - The mock CRM MCP server (`test/fixtures/mock-crm/`) is the outside party every MCP out test calls; it counts each call it ran.
 - Guarantees to prove: nothing answers an outside call before the fleet's `send` answered OK; a call that may have run is never repeated unless marked repeatable; a restart loses no delivery.
+- For outside-change subscriptions, integration-test that the worker delivers queued changes after a restart without another provider callback, and that overlapping watches and matching filters produce one fleet message even if the send reply is lost.
 
 Fleet:
 - Every call to core goes through the fleet port, as the ship it crews, never with argo's session.
