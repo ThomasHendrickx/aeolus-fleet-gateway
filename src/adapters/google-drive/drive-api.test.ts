@@ -49,3 +49,14 @@ it('gets the start page token for a baseline', async () => {
   });
   expect(await api.start({ accessToken: 'test-access' })).toEqual({ kind: 'position', pageToken: 'baseline' });
 });
+
+it('stops an unused Drive channel using the bound resource', async () => {
+  const api = createDriveApi((url, init) => {
+    expect(url.pathname).toBe('/drive/v3/channels/stop');
+    expect(init.method).toBe('POST');
+    expect(init.body).toBe(JSON.stringify({ id: 'channel', resourceId: 'drive-feed' }));
+    return Promise.resolve(new Response(null, { status: 204 }));
+  });
+  expect(await api.stop({ accessToken: 'test-access', channelId: 'channel', resourceId: 'drive-feed' }))
+    .toEqual({ kind: 'stopped' });
+});
