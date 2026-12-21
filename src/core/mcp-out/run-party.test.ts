@@ -294,9 +294,9 @@ it('resumes saved reports after restart within the free slots and excludes activ
           await first;
           recovered.push(ONE);
           return { kind: 'handled' as const };
-        } }, { deliveryId: TWO, hand: async () => {
+        } }, { deliveryId: TWO, hand: () => {
           recovered.push(TWO);
-          return { kind: 'handled' };
+          return Promise.resolve({ kind: 'handled' as const });
         } }]);
       }
       return Promise.resolve([{ deliveryId: THREE, hand: () => {
@@ -329,14 +329,15 @@ it('takes a fresh delivery while saved reports still wait for the only slot', as
     sleep,
     pollMs: 2_000,
     againWaitsMs: [1_000],
-    resumeReports: async (_party, { limit, excluding }) =>
+    resumeReports: (_party, { limit, excluding }) => Promise.resolve(
       [...saved].filter((id) => !excluding.includes(id)).slice(0, limit).map((deliveryId) => ({
         deliveryId,
-        hand: async () => {
+        hand: () => {
           saved.delete(deliveryId);
-          return { kind: 'handled' };
+          return Promise.resolve({ kind: 'handled' });
         },
       })),
+    ),
   });
 
   await expect(runParty({ party: { ...CRM, concurrencyLimit: 1 }, signal: stop.signal })).resolves.toEqual({ ended: 'stopped' });
@@ -355,9 +356,9 @@ it('keeps looking for deliveries without querying an empty report store again', 
     sleep,
     pollMs: 2_000,
     againWaitsMs: [1_000],
-    resumeReports: async () => {
+    resumeReports: () => {
       reads += 1;
-      return [];
+      return Promise.resolve([]);
     },
   });
 
@@ -382,23 +383,24 @@ it('recovers a report saved after startup when the fleet no longer offers the de
   const runParty = createRunParty({
     wakeups: streams.open,
     crew,
-    handCall: async () => {
+    handCall: () => {
       // The reply was sent and the fleet acknowledged the delivery before the report failed.
       crew.state.waiting = [];
       isReportPending = true;
-      return { kind: 'again' };
+      return Promise.resolve({ kind: 'again' });
     },
-    sleep: async () => undefined,
+    sleep: () => Promise.resolve(),
     pollMs: 2_000,
     againWaitsMs: [1_000],
-    resumeReports: async (_party, { excluding }) =>
+    resumeReports: (_party, { excluding }) => Promise.resolve(
       isReportPending && !excluding.includes(ONE) ? [{
         deliveryId: ONE,
-        hand: async () => {
+        hand: () => {
           isReportPending = false;
-          return { kind: 'handled' };
+          return Promise.resolve({ kind: 'handled' });
         },
       }] : [],
+    ),
   });
 
   const running = runParty({ party: CRM, signal: stop.signal });

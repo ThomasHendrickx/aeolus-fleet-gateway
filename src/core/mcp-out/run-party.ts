@@ -34,8 +34,10 @@ export type RunParty = RunPartyOf<McpServerParty>;
  * short so it is taken again at once; the fleet counts each an
  * attempt and stops at the fifth. While the fleet answers only what the
  * gateway already holds, or does not answer, it looks again after a while.
- * Local hand completions request another look. What the party took up before it stopped is taken up first, in flight as
- * any delivery. While core cannot reach the fleet's company key
+ * Local hand completions request another look. Saved reports are checked
+ * at startup and after a hand backs off. A full batch keeps recovery
+ * pending, and if reports take every slot, the fleet gets the next look.
+ * While core cannot reach the fleet's company key
  * (KEY_UNAVAILABLE), nothing was claimed: it waits longer each time and goes
  * on once the key is back, never taking the proxy ship's crew as ended.
  */
@@ -61,6 +63,9 @@ export function createRunParty<P extends TakingParty = McpServerParty>(deps: {
     const max = party.concurrencyLimit;
     const inFlight = new Map<DeliveryId, Promise<void>>();
     const agains = new Map<DeliveryId, number>();
+    const resumeReports = deps.resumeReports;
+    let shouldReadReports = resumeReports !== undefined;
+    let shouldLookForDeliveriesFirst = false;
     let keyUnavailableInARow = 0;
 
     const hand = async (deliveryId: DeliveryId, handOnce: () => Promise<HandOutcome>): Promise<void> => {
@@ -75,6 +80,8 @@ export function createRunParty<P extends TakingParty = McpServerParty>(deps: {
           const count = (agains.get(deliveryId) ?? 0) + 1;
           agains.set(deliveryId, count);
           await deps.sleep(deps.againWaitsMs[Math.min(count, deps.againWaitsMs.length) - 1] ?? deps.pollMs, signal);
+          // A reply may be saved as sent even when the fleet no longer offers the delivery.
+          shouldReadReports ||= resumeReports !== undefined;
         } else {
           agains.delete(deliveryId);
         }
@@ -93,6 +100,7 @@ export function createRunParty<P extends TakingParty = McpServerParty>(deps: {
       for (const resumed of (await deps.resume?.({ party, signal })) ?? []) {
         startOne(resumed.deliveryId, resumed.hand);
       }
+      if (shouldReadReports) { looks.request(); }
 
       while (!signal.aborted) {
         if (!(await looks.wait())) { break; }
@@ -101,15 +109,23 @@ export function createRunParty<P extends TakingParty = McpServerParty>(deps: {
           looks.request();
           continue;
         }
-        const reports = await deps.resumeReports?.(party, { limit: max - inFlight.size, excluding: [...inFlight.keys()] }) ?? [];
-        for (const { deliveryId, hand: resumeReport } of reports) {
-          startOne(deliveryId, resumeReport);
+        if (resumeReports && shouldReadReports && !shouldLookForDeliveriesFirst) {
+          const limit = max - inFlight.size;
+          shouldReadReports = false;
+          const reports = await resumeReports(party, { limit, excluding: [...inFlight.keys()] });
+          // Keep requests made by hands that finished while the store was being read.
+          shouldReadReports ||= reports.length === limit;
+          for (const { deliveryId, hand: resumeReport } of reports) {
+            startOne(deliveryId, resumeReport);
+          }
+          if (inFlight.size >= max) {
+            shouldLookForDeliveriesFirst = true;
+            await Promise.race(inFlight.values());
+            looks.request();
+            continue;
+          }
         }
-        if (inFlight.size >= max) {
-          await Promise.race(inFlight.values());
-          looks.request();
-          continue;
-        }
+        shouldLookForDeliveriesFirst = false;
         // A look that ran while a delivery in flight was locked by its hand skipped it and waits for a new one, so
         // it ends once one in flight ends: a delivery answered again is taken again at once. A look cut this way
         // loses nothing: what it took is in flight with the crew and comes back first.
@@ -134,6 +150,8 @@ export function createRunParty<P extends TakingParty = McpServerParty>(deps: {
         if (!received.isOk) {
           const waitMs = keyUnavailableInARow === 0 ? deps.pollMs : (deps.againWaitsMs[Math.min(keyUnavailableInARow, deps.againWaitsMs.length) - 1] ?? deps.pollMs);
           await deps.sleep(waitMs, runSignal);
+        }
+        if (shouldReadReports || !received.isOk) {
           looks.request();
         }
 
