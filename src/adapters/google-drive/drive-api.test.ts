@@ -25,3 +25,27 @@ it('reports an invalid Drive position for baseline recovery', async () => {
   const api = createDriveApi(async () => new Response(null, { status: 410 }));
   expect(await api.list({ accessToken: 'test-access', pageToken: 'invalid' })).toEqual({ kind: 'invalidPageToken' });
 });
+
+it('starts a Drive watch at the saved position and verifies the returned channel', async () => {
+  const api = createDriveApi(async (url, init) => {
+    expect(url.pathname).toBe('/drive/v3/changes/watch');
+    expect(url.searchParams.get('pageToken')).toBe('baseline');
+    expect(init.method).toBe('POST');
+    expect(init.body).toBe(JSON.stringify({
+      id: 'channel', type: 'web_hook', address: 'https://gateway.example/webhooks/drive', token: 'verification',
+    }));
+    return Response.json({ id: 'channel', resourceId: 'drive-feed', expiration: '1797897600000' });
+  });
+  expect(await api.watch({
+    accessToken: 'test-access', pageToken: 'baseline', channelId: 'channel',
+    callbackUrl: 'https://gateway.example/webhooks/drive', verification: 'verification',
+  })).toEqual({ kind: 'watching', resourceId: 'drive-feed', expiresAt: new Date(1797897600000) });
+});
+
+it('gets the start page token for a baseline', async () => {
+  const api = createDriveApi(async (url) => {
+    expect(url.pathname).toBe('/drive/v3/changes/startPageToken');
+    return Response.json({ startPageToken: 'baseline' });
+  });
+  expect(await api.start({ accessToken: 'test-access' })).toEqual({ kind: 'position', pageToken: 'baseline' });
+});
