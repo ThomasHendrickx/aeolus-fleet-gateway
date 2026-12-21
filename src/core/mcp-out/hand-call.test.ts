@@ -5,6 +5,7 @@ import { fakeCallSender } from '../../../test/support/mcp-in-fakes.js';
 import { aPushedDelivery, CALLER_SHIP_ID, fakeMcpServers, fakeProxyShipCrew, memoryCalls, memoryToolMarks } from '../../../test/support/mcp-out-fakes.js';
 import { memoryPartyStore, memoryScopeRequirements, PROXY_SHIP_ID } from '../../../test/support/party-fakes.js';
 import { aPartyGrant, anAttioParty, fakePartySignIns, JORIS_SHIP_ID, MATHILDE_SHIP_ID, memoryPartyGrants, memorySignInNotices } from '../../../test/support/party-grant-fakes.js';
+import { memoryShipWakeups } from '../../../test/support/ship-wakeups.js';
 import { createCheckRequiredScopes } from '../parties/check-required-scopes.js';
 import type { McpServerParty } from '../parties/party.js';
 import { createCallGrantOf } from '../party-grants/call-grant.js';
@@ -13,6 +14,7 @@ import { createTellSignInNeeded } from '../party-grants/tell-sign-in-needed.js';
 import { createGrantCalls } from './grant-calls.js';
 import { createHandCall } from './hand-call.js';
 import { createResumeReports } from './resume-reports.js';
+import { createRunParty } from './run-party.js';
 
 const CRM: McpServerParty = {
   fleetId: FLEET_ID,
@@ -473,8 +475,9 @@ describe('a message that is no call the server can take', () => {
     expect(servers.called).toHaveLength(1);
   });
 
-  it('resumes handled reporting for a reply whose delivery is already acknowledged', async () => {
+  it('resumes a saved report for an acknowledged delivery after worker restart without a fleet wake', async () => {
     const delivery = aPushedDelivery();
+    crew.state.waiting = [delivery];
     crew.state.isHandledLost = true;
     servers.state.outcome = { kind: 'answered', result: { content: [{ type: 'image', mimeType: 'image/png', data: 'YQ==' }], isError: false } };
     await expect(handCall({ party: CRM, delivery })).resolves.toEqual({ kind: 'again' });
@@ -482,8 +485,19 @@ describe('a message that is no call the server can take', () => {
     expect(crew.log.map(([step]) => step)).toEqual(['handed', 'send', 'ack']);
 
     crew.state.isHandledLost = false;
-    const [report] = await createResumeReports({ crew, calls })(CRM, { limit: 1, excluding: [] });
-    await expect(report?.hand()).resolves.toEqual({ kind: 'handled' });
+    const stop = new AbortController();
+    const restarted = createRunParty({
+      wakeups: memoryShipWakeups().open,
+      crew,
+      handCall,
+      resumeReports: createResumeReports({ crew, calls }),
+      sleep: () => new Promise((resolve) => setImmediate(resolve)),
+      pollMs: 2_000,
+      againWaitsMs: [1_000],
+    })({ party: CRM, signal: stop.signal });
+    await new Promise((resolve) => setImmediate(resolve));
+    stop.abort();
+    await restarted;
 
     expect(crew.sent()).toHaveLength(1);
     expect(servers.called).toHaveLength(1);
