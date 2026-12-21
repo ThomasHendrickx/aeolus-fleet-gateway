@@ -8,8 +8,8 @@ it('keeps a matching Drive reference with the position and withholds an ineligib
     list: () => Promise.resolve({
       kind: 'page', nextPosition: 'next', isLastPage: true,
       changes: [
-        { fileId: 'visible', time: 'now', file: { version: '4', parents: ['child'] } },
-        { fileId: 'hidden', time: 'now', file: { version: '4', parents: ['root'] } },
+        { fileId: 'visible', time: 'now', file: { version: '4' } },
+        { fileId: 'hidden', time: 'now', file: { version: '4' } },
       ],
     }),
     inspect: (id) => Promise.resolve(id === 'hidden' ? { kind: 'unknown' } : {

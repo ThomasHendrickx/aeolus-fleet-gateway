@@ -68,6 +68,16 @@ export function createDriveApi(fetchDrive: (url: URL, init: RequestInit) => Prom
         return { kind: 'unavailable' } as const;
       }
     },
+    async stop(input: { accessToken: string; channelId: string; resourceId: string }) {
+      try {
+        const response = await request(new URL('channels/stop', API_URL), {
+          accessToken: input.accessToken, body: { id: input.channelId, resourceId: input.resourceId },
+        });
+        return response.ok || response.status === 404 ? { kind: 'stopped' } as const : failure(response);
+      } catch {
+        return { kind: 'unavailable' } as const;
+      }
+    },
     async list(input: { accessToken: string; pageToken: string }) {
       const url = new URL('changes', API_URL);
       url.searchParams.set('pageToken', input.pageToken);

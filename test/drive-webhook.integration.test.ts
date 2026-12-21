@@ -50,6 +50,7 @@ it('keeps one fleet message through a lost reply, gateway restart, overlapping c
   const attempted: string[] = [];
   const storedIds: string[] = [];
   let hasChange = false;
+  let isPositionInvalid = false;
   const provider = createDriveApi((url, input) => {
     if (url.pathname.endsWith('/watch')) {
       const watch = registration.extend({ address: z.url() }).parse(JSON.parse(typeof input.body === 'string' ? input.body : ''));
@@ -63,7 +64,12 @@ it('keeps one fleet message through a lost reply, gateway restart, overlapping c
       stopped.add(stop.id);
       return Promise.resolve(new Response(null, { status: 204 }));
     }
-    if (url.pathname.endsWith('/startPageToken')) return Promise.resolve(Response.json({ startPageToken: 'baseline' }));
+    if (url.pathname.endsWith('/startPageToken')) {
+      return Promise.resolve(Response.json({ startPageToken: isPositionInvalid ? 'recovered' : 'baseline' }));
+    }
+    if (isPositionInvalid && url.searchParams.get('pageToken') === 'position-2') {
+      return Promise.resolve(new Response(null, { status: 410 }));
+    }
     const hasEvent = hasChange && url.searchParams.get('pageToken') === 'baseline';
     return Promise.resolve(Response.json({
       changes: hasEvent ? [{ fileId: 'drive-file', time: start.toISOString(), file: { version: '2', parents: ['child'] } }] : [],
@@ -106,10 +112,10 @@ it('keeps one fleet message through a lost reply, gateway restart, overlapping c
   async function subscribe(folderId: string, credential: string) {
     return app.inject({ method: 'POST', url: '/api/v1/drive/subscribe', headers: { authorization: `Bearer ${credential}` }, payload: { party: 'drive', folderId } });
   }
-  async function notify(watch = lastWatch(), resource = 'drive-feed') {
+  async function notify(watch = lastWatch(), options: { resource?: string; fleet?: string } = {}) {
     return app.inject({
-      method: 'POST', url: `/webhooks/drive/${fleetId}`,
-      headers: { 'x-goog-channel-id': watch.id, 'x-goog-channel-token': watch.token, 'x-goog-resource-id': resource },
+      method: 'POST', url: `/webhooks/drive/${options.fleet ?? fleetId}`,
+      headers: { 'x-goog-channel-id': watch.id, 'x-goog-channel-token': watch.token, 'x-goog-resource-id': options.resource ?? 'drive-feed' },
     });
   }
 
@@ -117,9 +123,13 @@ it('keeps one fleet message through a lost reply, gateway restart, overlapping c
     expect((await subscribe('one', firstToken)).statusCode).toBe(204);
     const initial = lastWatch();
     expect((await subscribe('two', secondToken)).statusCode).toBe(204);
+    const unrelated = lastWatch();
     expect((await subscribe('child', firstToken)).statusCode).toBe(204);
-    expect((await notify(initial, 'different-resource')).statusCode).toBe(404);
+    expect((await notify(initial, { resource: 'different-resource' })).statusCode).toBe(404);
+    expect((await notify(initial, { fleet: 'flt_01m4ajt7abh4rypkmdnjene67g' })).statusCode).toBe(404);
+    expect((await notify({ ...initial, id: '1486d9fc-2193-4271-8320-794c9902add5' })).statusCode).toBe(404);
     hasChange = true;
+    expect((await notify(unrelated)).statusCode).toBe(204);
     expect((await notify(initial)).statusCode).toBe(503);
     expect(storedIds).toHaveLength(0);
     isCoreAvailable = true;
@@ -141,6 +151,7 @@ it('keeps one fleet message through a lost reply, gateway restart, overlapping c
     expect((await notify(old)).statusCode).toBe(404);
     expect((await notify(renewed)).statusCode).toBe(204);
     expect((await notify(overlapping)).statusCode).toBe(204);
+    const renewedOverlap = lastWatch();
     expect(attempted).toHaveLength(3);
     expect(new Set(attempted).size).toBe(1);
     expect(storedIds).toHaveLength(3);
@@ -150,12 +161,22 @@ it('keeps one fleet message through a lost reply, gateway restart, overlapping c
     });
     await expect(receiveAnyMore(fleet, firstToken)).resolves.toBeUndefined();
     await expect(receiveAnyMore(fleet, secondToken)).resolves.toBeUndefined();
+    isPositionInvalid = true;
+    expect((await notify(renewed)).statusCode).toBe(204);
+    const recovered = lastWatch();
+    expect(recovered.id).not.toBe(renewed.id);
+    const status = await app.inject({
+      method: 'POST', url: '/api/v1/drive/status', headers: { authorization: `Bearer ${firstToken}` },
+      payload: { party: 'drive', folderId: 'one' },
+    });
+    expect(status.json()).toMatchObject({ isCurrent: true, missedWindow: { reason: 'invalidPageToken' } });
     hasAuthority = false;
+    expect((await notify(renewedOverlap)).statusCode).toBe(403);
     expect((await app.inject({
       method: 'POST', url: '/api/v1/drive/unsubscribe', headers: { authorization: `Bearer ${firstToken}` }, payload: { party: 'drive', folderId: 'one' },
     })).statusCode).toBe(204);
-    expect(stopped.has(renewed.id)).toBe(true);
-    expect((await notify()).statusCode).toBe(404);
+    expect(stopped.has(recovered.id)).toBe(true);
+    expect((await notify(recovered)).statusCode).toBe(404);
   } finally {
     await worker.stop();
     await app.close();

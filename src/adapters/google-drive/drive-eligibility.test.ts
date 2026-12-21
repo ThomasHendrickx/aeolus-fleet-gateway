@@ -17,7 +17,7 @@ it('accepts a Drive reference only when MCP returns the same item', async () => 
       });
     },
   });
-  await expect(eligible(item)).resolves.toEqual({ kind: 'eligible', mimeType: 'application/pdf' });
+  await expect(eligible(item)).resolves.toEqual({ kind: 'eligible', mimeType: 'application/pdf', parents: [] });
 });
 
 it('withholds Drive references denied by MCP', async () => {

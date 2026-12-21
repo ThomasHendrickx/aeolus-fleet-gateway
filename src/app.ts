@@ -75,6 +75,10 @@ import { createReadPartyTools } from './core/parties/read-party-tools.js';
 import { createGrantCalls } from './core/mcp-out/grant-calls.js';
 import { createHandCall } from './core/mcp-out/hand-call.js';
 import { createResumeReports } from './core/mcp-out/resume-reports.js';
+import { setupDriveChanges, DRIVE_RESOURCES } from './drive-changes.js';
+import { createDriveApi } from './adapters/google-drive/drive-api.js';
+import { createDriveEligibility } from './adapters/google-drive/drive-eligibility.js';
+import { createGoogleSubscriptionAuthority } from './core/outside-changes/google-subscription-authority.js';
 import { setupCalendarChanges } from './calendar-changes.js';
 import { createCalendarApi } from './adapters/google-calendar/calendar-api.js';
 import { createCalendarAuthority } from './core/calendar-changes/calendar-authority.js';
@@ -1083,6 +1087,18 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
       outsideParties: { isOn: async (fleetId) => await isServed(fleetId) && await servesOutsideParties(fleetId) },
     }),
   });
+  const driveChanges = setupDriveChanges({
+    server, db: prisma, databaseUrl: options.databaseUrl, publicUrl: issuer, clock, connections, authenticate: authenticateActor, refreshGrant, sender: door, provider: createDriveApi(), inspect: createDriveEligibility(servers),
+    cleanup: { parties, grants: partyGrants },
+    authorityOf: createGoogleSubscriptionAuthority({
+      resources: DRIVE_RESOURCES,
+      connections, parties, reach: door, callGrantOf: createCallGrantOf({ connections, door, grants: partyGrants }),
+      checkPolicy: async ({ fleetId, party, subscriberShipId }) => (await checkScopes({
+        fleetId, senderShipId: subscriberShipId, needing: party, needed: (await requirements.find(fleetId, party)).party,
+      })).kind,
+      outsideParties: { isOn: async (fleetId) => await isServed(fleetId) && await servesOutsideParties(fleetId) },
+    }),
+  });
   const outcomes = createOutcomeWorker({
     expireRequests: createExpireRequests({ requests: pendingRequests, clock }),
     tellOutcomes: createTellOutcomes({ notices: createPrismaOutcomeNotices(prisma), requests: pendingRequests, connections, sender: door }),
@@ -1451,6 +1467,7 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
       argoWakes.start();
       grantKeeper.start();
       calendarChanges.start();
+      driveChanges.start();
       return restored;
     },
     close: async () => {
@@ -1472,6 +1489,7 @@ export function createGatewayApp(options: GatewayAppOptions): GatewayApp {
       await argoWakes.stop();
       await grantKeeper.stop();
       await calendarChanges.stop();
+      await driveChanges.stop();
       await workers.stop();
       await server.close();
     },

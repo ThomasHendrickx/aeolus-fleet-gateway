@@ -910,3 +910,83 @@ model CalendarChannel {
   @@index([fleetId, subscriptionId, expiresAt])
   @@map("calendar_channels")
 }
+
+model DriveSubscription {
+  fleetId          String   @map("fleet_id")
+  id               String   @db.Uuid
+  subscriberShipId String   @map("subscriber_ship_id")
+  party            String
+  folderId       String   @map("folder_id")
+  personShipId     String   @map("person_ship_id")
+  proxyShipId      String   @map("proxy_ship_id")
+  signedInAt       DateTime @map("signed_in_at") @db.Timestamptz(3)
+  position        String?
+  nextCheckAt      DateTime @map("next_check_at") @db.Timestamptz(3)
+  syncedAt         DateTime? @map("synced_at") @db.Timestamptz(3)
+  missedSince      DateTime? @map("missed_since") @db.Timestamptz(3)
+  missedReason     String?   @map("missed_reason")
+  missedAt        DateTime? @map("missed_at") @db.Timestamptz(3)
+  refusal         String?
+  pending         DrivePendingSend[]
+  membership      DriveFileMembership[]
+  channels        DriveChannel[]
+
+  @@id([fleetId, id])
+  @@unique([fleetId, subscriberShipId, party, folderId])
+  @@index([fleetId, nextCheckAt])
+  @@map("drive_subscriptions")
+}
+
+enum DriveChangeKind {
+  movedIn
+  movedOut
+  removed
+  updated
+
+  @@map("drive_change_kind")
+}
+
+model DrivePendingSend {
+  fleetId         String             @map("fleet_id")
+  subscriptionId  String             @map("subscription_id") @db.Uuid
+  idempotencyKey  String             @map("idempotency_key")
+  fileId         String             @map("file_id")
+  kind            DriveChangeKind
+  subscription    DriveSubscription @relation(fields: [fleetId, subscriptionId], references: [fleetId, id], onDelete: Cascade)
+
+  @@id([fleetId, subscriptionId, idempotencyKey])
+  @@map("drive_pending_sends")
+}
+
+model DriveFileMembership {
+  fleetId        String               @map("fleet_id")
+  subscriptionId String               @map("subscription_id") @db.Uuid
+  fileId        String               @map("file_id")
+  membership      DriveMembership
+  subscription   DriveSubscription @relation(fields: [fleetId, subscriptionId], references: [fleetId, id], onDelete: Cascade)
+
+  @@id([fleetId, subscriptionId, fileId])
+  @@map("drive_file_memberships")
+}
+
+model DriveChannel {
+  fleetId          String   @map("fleet_id")
+  id               String   @db.Uuid
+  subscriptionId   String   @map("subscription_id") @db.Uuid
+  verificationHash String   @map("verification_hash")
+  resourceId       String?  @map("resource_id")
+  expiresAt        DateTime @map("expires_at") @db.Timestamptz(3)
+  subscription     DriveSubscription @relation(fields: [fleetId, subscriptionId], references: [fleetId, id], onDelete: Cascade)
+
+  @@id([fleetId, id])
+  @@index([fleetId, subscriptionId, expiresAt])
+  @@map("drive_channels")
+}
+
+enum DriveMembership {
+  inside
+  outside
+  unknown
+
+  @@map("drive_membership")
+}
