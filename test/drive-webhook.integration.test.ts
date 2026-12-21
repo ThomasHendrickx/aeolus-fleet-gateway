@@ -1,3 +1,4 @@
+import { setTimeout as wait } from 'node:timers/promises';
 import Fastify from 'fastify';
 import { afterAll, beforeAll, expect, inject, it } from 'vitest';
 import { z } from 'zod';
@@ -58,6 +59,13 @@ async function aDrive(prefix: string) {
   const storedIds: string[] = [];
   let inspections = 0;
   const positions: (string | null)[] = [];
+  let slowPage: Promise<void> | undefined;
+  const listPage = (pageToken: string | null) => {
+    const hasEvent = state.hasChange && pageToken === 'baseline';
+    const changes = hasEvent ? [{ fileId: 'drive-file', time: start.toISOString(), file: { version: '2', parents: ['child'] } }] : [];
+    if (hasEvent && slowPage !== undefined) return Response.json({ changes, nextPageToken: 'continuation' });
+    return Response.json({ changes, newStartPageToken: hasEvent || pageToken === 'continuation' ? 'position-2' : pageToken });
+  };
   const provider = createDriveApi((url, input) => {
     if (url.pathname.endsWith('/watch')) {
       const watch = registration.extend({ address: z.url() }).parse(JSON.parse(typeof input.body === 'string' ? input.body : ''));
@@ -78,12 +86,10 @@ async function aDrive(prefix: string) {
     if (state.isPositionInvalid && url.searchParams.get('pageToken') === 'position-2') {
       return Promise.resolve(new Response(null, { status: 410 }));
     }
-    positions.push(url.searchParams.get('pageToken'));
-    const hasEvent = state.hasChange && url.searchParams.get('pageToken') === 'baseline';
-    return Promise.resolve(Response.json({
-      changes: hasEvent ? [{ fileId: 'drive-file', time: start.toISOString(), file: { version: '2', parents: ['child'] } }] : [],
-      newStartPageToken: hasEvent ? 'position-2' : url.searchParams.get('pageToken'),
-    }));
+    const pageToken = url.searchParams.get('pageToken');
+    positions.push(pageToken);
+    if (pageToken === 'continuation' && slowPage !== undefined) return slowPage.then(() => listPage(pageToken));
+    return Promise.resolve(listPage(pageToken));
   });
   const mount = () => setupDriveChanges({
     server: app, db: prisma, databaseUrl, publicUrl: 'https://gateway.example.test', clock: { now: () => state.now }, provider,
@@ -147,6 +153,7 @@ async function aDrive(prefix: string) {
     await app.close();
   }
   return { state, subscribe, notify, lastWatch, restart, close, startWorker: () => { worker.start(); },
+    pauseContinuation: (until: Promise<void>) => { slowPage = until; },
     app: () => app, firstToken, secondToken, proxy, fleetId, storedIds, attempted, stopped, positions };
 }
 
@@ -281,6 +288,35 @@ it.each(['first send', 'retry'] as const)('withholds Drive references that becom
     expect(drive.storedIds).toHaveLength(0);
     expect(await prisma.drivePendingSend.count({ where: { fleetId: drive.fleetId, fileId: 'drive-file' } })).toBe(0);
   } finally {
+    await drive.close();
+  }
+});
+
+it('answers a stalled Drive webhook and resumes from its committed page after restart', async () => {
+  const drive = await aDrive('deadline');
+  const continuation = Promise.withResolvers<void>();
+  let request: PromiseLike<{ statusCode: number }> | undefined;
+  try {
+    expect((await drive.subscribe('one', drive.firstToken)).statusCode).toBe(204);
+    drive.state.hasChange = true;
+    drive.state.isCoreAvailable = true;
+    drive.pauseContinuation(continuation.promise);
+    request = drive.notify();
+    const response = await Promise.race([request, wait(8_000, 'webhook still waiting', { ref: false })]);
+    expect(response).toMatchObject({ statusCode: 503 });
+    expect(await prisma.drivePendingSend.count({ where: { fleetId: drive.fleetId } })).toBe(1);
+
+    continuation.resolve();
+    await drive.restart();
+    drive.state.now = new Date(start.getTime() + 60_000);
+    drive.startWorker();
+    await expect(receiveOne(fleet, drive.firstToken)).resolves.toMatchObject({
+      payload: JSON.stringify({ fileId: 'drive-file', kind: 'updated' }),
+    });
+    expect(drive.positions).toEqual(['baseline', 'baseline', 'continuation', 'continuation']);
+  } finally {
+    continuation.resolve();
+    await request;
     await drive.close();
   }
 });
