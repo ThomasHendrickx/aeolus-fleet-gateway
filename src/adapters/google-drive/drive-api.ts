@@ -57,7 +57,7 @@ export function createDriveApi(fetchDrive: (url: URL, init: RequestInit) => Prom
       url.searchParams.set('supportsAllDrives', 'true');
       try {
         const response = await request(url, input);
-        if (!response.ok) return failure(response);
+        if (!response.ok) return await failure(response);
         const parsed = z.object({ startPageToken: token }).safeParse(await response.json());
         return parsed.success
           ? { kind: 'position', pageToken: parsed.data.startPageToken } as const
@@ -76,7 +76,7 @@ export function createDriveApi(fetchDrive: (url: URL, init: RequestInit) => Prom
         const response = await request(url, { accessToken: input.accessToken, body: {
           id: input.channelId, type: 'web_hook', address: input.callbackUrl, token: input.verification,
         } });
-        if (!response.ok) return failure(response);
+        if (!response.ok) return await failure(response);
         const parsed = z.object({
           id: token,
           resourceId: token,
@@ -93,7 +93,7 @@ export function createDriveApi(fetchDrive: (url: URL, init: RequestInit) => Prom
         const response = await request(new URL('channels/stop', API_URL), {
           accessToken: input.accessToken, body: { id: input.channelId, resourceId: input.resourceId },
         });
-        return response.ok || response.status === 404 ? { kind: 'stopped' } as const : failure(response);
+        return response.ok || response.status === 404 ? { kind: 'stopped' } as const : await failure(response);
       } catch {
         return { kind: 'unavailable' } as const;
       }
@@ -108,7 +108,7 @@ export function createDriveApi(fetchDrive: (url: URL, init: RequestInit) => Prom
       try {
         const response = await request(url, input);
         if (response.status === 410) return { kind: 'invalidPageToken' } as const;
-        if (!response.ok) return failure(response);
+        if (!response.ok) return await failure(response);
         const parsed = page.safeParse(await response.json());
         if (!parsed.success) return { kind: 'unavailable' } as const;
         const { changes, nextPageToken, newStartPageToken } = parsed.data;
