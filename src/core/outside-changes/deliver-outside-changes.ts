@@ -27,19 +27,24 @@ export function createDeliverOutsideChanges<
   prepare: (subscription: Subscription, change: Change) => Promise<Prepared>;
   sender: CallSender;
 }) {
-  return async (subscription: Subscription): Promise<Outcome> => {
+  return async (subscription: Subscription, signal?: AbortSignal): Promise<Outcome> => {
     const address = { fleetId: subscription.fleetId, id: subscription.id };
+    const isExpired = () => signal?.aborted === true;
     for (const change of await deps.pending(address)) {
+      if (isExpired()) return 'unavailable';
       const current = await deps.find(subscription);
       if (current?.id !== subscription.id || current.refusal !== null) return 'accepted';
+      if (isExpired()) return 'unavailable';
       const authority = await deps.authorize(current);
       if (authority.kind === 'unavailable') return 'unavailable';
       if (authority.kind === 'refused') {
         await deps.refuse(address, 'The subscription lost authority');
         return 'refused';
       }
+      if (isExpired()) return 'unavailable';
       const prepared = await deps.prepare(current, change);
       if (prepared.kind === 'unavailable') return 'unavailable';
+      if (isExpired()) return 'unavailable';
       if (prepared.kind === 'send') {
         const result = await deps.sender.send(authority.proxyCrewToken, {
           to: current.subscriberShipId, contentType: prepared.contentType,

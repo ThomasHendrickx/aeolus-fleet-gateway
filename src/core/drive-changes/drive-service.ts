@@ -25,12 +25,12 @@ export function createDriveService(deps: {
   subscriptions: Pick<DriveSubscriptions, 'add' | 'get' | 'find' | 'remove' | 'refuse' | 'schedule' | 'locked' | 'advance' | 'reset'>;
   channels: Pick<DriveChannels, 'forSubscription' | 'stage' | 'bind' | 'remove'>;
   provider: {
-    start: (asked: { accessToken: string }) => Promise<{ kind: 'position'; pageToken: string } | Unsuccessful>;
+    start: (asked: { accessToken: string; signal?: AbortSignal | undefined }) => Promise<{ kind: 'position'; pageToken: string } | Unsuccessful>;
     watch: (asked: { pageToken: string; accessToken: string; channelId: string; callbackUrl: string; verification: string }) => Promise<Watch>;
     stop: (asked: { accessToken: string; channelId: string; resourceId: string }) => Promise<{ kind: 'stopped' } | Unsuccessful>;
   };
-  sync: (input: { subscription: DriveSubscription; accessToken: string; position: string; url: string }) => Promise<'current' | 'refused' | 'unavailable' | 'invalidPageToken'>;
-  deliver: (subscription: DriveSubscription) => Promise<Reconciled>;
+  sync: (input: { subscription: DriveSubscription; accessToken: string; position: string; url: string; signal?: AbortSignal | undefined }) => Promise<'current' | 'refused' | 'unavailable' | 'invalidPageToken'>;
+  deliver: (subscription: DriveSubscription, signal?: AbortSignal) => Promise<Reconciled>;
 }) {
   const after = (delay: number) => new Date(deps.clock.now().getTime() + delay);
   async function stop(channel: DriveChannel, accessToken: string): Promise<void> {
@@ -90,16 +90,19 @@ export function createDriveService(deps: {
     return { kind: 'unavailable' };
   }
 
-  async function reconcile(id: DriveSubscriptionAddress): Promise<Reconciled> {
+  async function reconcile(id: DriveSubscriptionAddress, signal?: AbortSignal): Promise<Reconciled> {
     return await deps.subscriptions.locked(id, async (): Promise<Reconciled> => {
       const subscription = await deps.subscriptions.get(id);
       if (subscription === undefined) return 'accepted';
       await deps.subscriptions.schedule(id, after(RETRY_AFTER_MS));
+      const isExpired = () => signal?.aborted === true;
+      if (isExpired()) return 'unavailable';
       if (subscription.refusal !== null) {
         await stopAll(subscription);
         return 'refused';
       }
       const authority = await deps.authorize(subscription);
+      if (isExpired()) return 'unavailable';
       if (authority.kind === 'unavailable') return 'unavailable';
       if (authority.kind === 'refused') {
         return refuse(subscription, { reason: 'The subscription lost authority' });
@@ -108,7 +111,8 @@ export function createDriveService(deps: {
       let position = subscription.position;
       let scanned: Awaited<ReturnType<typeof deps.sync>> | undefined;
       if (position !== null) {
-        scanned = await deps.sync({ subscription, accessToken, url, position });
+        scanned = await deps.sync({ subscription, accessToken, url, position, signal });
+        if (isExpired()) return 'unavailable';
         if (scanned === 'invalidPageToken') {
           if (!(await deps.subscriptions.reset(id, { from: position, at: deps.clock.now(), reason: scanned }))) return 'unavailable';
           position = null;
@@ -120,11 +124,13 @@ export function createDriveService(deps: {
       if (scanned === 'unavailable') return 'unavailable';
 
       const channels = await deps.channels.forSubscription(id);
+      if (isExpired()) return 'unavailable';
       const current = position === null ? undefined : channels.find(({ expiresAt, resourceId }) =>
         resourceId !== null && expiresAt > after(RENEW_AHEAD_MS));
       const isBaselineNeeded = position === null;
       if (position === null) {
-        const baseline = await deps.provider.start({ accessToken });
+        const baseline = await deps.provider.start({ accessToken, signal });
+        if (isExpired()) return 'unavailable';
         if (baseline.kind === 'refused') return refuse(subscription, { reason: 'Google refused the Drive baseline', accessToken });
         if (baseline.kind === 'unavailable') return 'unavailable';
         const now = deps.clock.now();
@@ -133,23 +139,28 @@ export function createDriveService(deps: {
         }))) return 'unavailable';
         position = baseline.pageToken;
       }
+      if (isExpired()) return 'unavailable';
       const watched = current?.resourceId != null
         ? { kind: 'watching' as const, resourceId: current.resourceId, expiresAt: current.expiresAt }
         : await watch(subscription, { accessToken, pageToken: position });
+      if (isExpired()) return 'unavailable';
       if (watched.kind === 'unavailable') return 'unavailable';
       if (watched.kind === 'refused') return refuse(subscription, { reason: 'Google refused the Drive watch', accessToken });
       if (isBaselineNeeded) {
-        const caughtUp = await deps.sync({ subscription, accessToken, url, position });
+        const caughtUp = await deps.sync({ subscription, accessToken, url, position, signal });
+        if (isExpired()) return 'unavailable';
         if (caughtUp === 'refused') return refuse(subscription, { reason: 'Google refused access to Drive changes', accessToken });
         if (caughtUp !== 'current') return 'unavailable';
       }
-      const delivered = await deps.deliver(subscription);
+      const delivered = await deps.deliver(subscription, signal);
       if (delivered === 'refused') await stopAll(subscription, accessToken);
       if (delivered !== 'accepted') return delivered;
-      await deps.subscriptions.schedule(id, new Date(watched.expiresAt.getTime() - RENEW_AHEAD_MS));
       for (const previous of channels) {
+        if (isExpired()) return 'unavailable';
         if (previous.id !== current?.id) await stop(previous, accessToken);
       }
+      if (isExpired()) return 'unavailable';
+      await deps.subscriptions.schedule(id, new Date(watched.expiresAt.getTime() - RENEW_AHEAD_MS));
       return 'accepted';
     }) ?? 'unavailable';
   }

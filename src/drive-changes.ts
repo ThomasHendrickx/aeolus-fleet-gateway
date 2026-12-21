@@ -94,12 +94,12 @@ export function setupDriveChanges(deps: {
       if (grant?.signedInAt.getTime() !== binding.signedInAt.getTime()) return { kind: 'refused' };
       return currentGoogleAccess(deps, { grant, client: party.client });
     },
-    sync: ({ subscription, accessToken, url, position }) => {
+    sync: ({ subscription, accessToken, url, position, signal }) => {
       const { fleetId, id, folderId, subscriberShipId, binding } = subscription;
       const address = { fleetId, id };
       return createDriveSync({
         list: async (pageToken) => {
-          const page = await deps.provider.list({ accessToken, pageToken });
+          const page = await deps.provider.list({ accessToken, pageToken, signal });
           if (page.kind !== 'page') return page;
           return { ...page, changes: page.changes.map(({ fileId, time, removed, file }) => ({
             fileId, time, isRemoved: removed,
@@ -119,7 +119,7 @@ export function setupDriveChanges(deps: {
         keyOf: ({ fileId, version, time }) => hash(JSON.stringify([
           'drive', fleetId, binding.proxyShipId, subscriberShipId, fileId, version, time,
         ])),
-      })({ folderId, position });
+      })({ folderId, position, signal });
     },
   });
   const notify = createDriveNotification({
