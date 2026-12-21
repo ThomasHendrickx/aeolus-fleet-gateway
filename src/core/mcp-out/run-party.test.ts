@@ -294,10 +294,13 @@ it('resumes saved reports after restart within the free slots and excludes activ
           await first;
           recovered.push(ONE);
           return { kind: 'handled' as const };
+        } }, { deliveryId: TWO, hand: () => {
+          recovered.push(TWO);
+          return Promise.resolve({ kind: 'handled' as const });
         } }]);
       }
-      return Promise.resolve([{ deliveryId: TWO, hand: () => {
-        recovered.push(TWO);
+      return Promise.resolve([{ deliveryId: THREE, hand: () => {
+        recovered.push(THREE);
         stop.abort();
         releaseFirst();
         return Promise.resolve({ kind: 'handled' as const });
@@ -305,12 +308,106 @@ it('resumes saved reports after restart within the free slots and excludes activ
     },
   })({ party: CRM, signal: stop.signal });
 
-  await new Promise((resolve) => setImmediate(resolve));
-  streams.wake();
-  await new Promise((resolve) => setImmediate(resolve));
   streams.wake();
   await expect(running).resolves.toEqual({ ended: 'stopped' });
   expect(queries).toEqual([{ limit: 2, excluding: [] }, { limit: 1, excluding: [ONE] }]);
-  expect(recovered).toEqual([TWO, ONE]);
+  expect(recovered).toEqual([TWO, THREE, ONE]);
   expect(handed).toEqual([]);
+});
+
+it('takes a fresh delivery while saved reports still wait for the only slot', async () => {
+  const saved = new Set([ONE, TWO]);
+  let reportsWaitingAtHand: DeliveryId[] = [];
+  crew.state.waiting = [aPushedDelivery({ deliveryId: THREE })];
+  const runParty = createRunParty({
+    wakeups: scriptedShipWakeups(sleep, 2_000),
+    crew,
+    handCall: (input) => {
+      reportsWaitingAtHand = [...saved];
+      return handCall(input);
+    },
+    sleep,
+    pollMs: 2_000,
+    againWaitsMs: [1_000],
+    resumeReports: (_party, { limit, excluding }) => Promise.resolve(
+      [...saved].filter((id) => !excluding.includes(id)).slice(0, limit).map((deliveryId) => ({
+        deliveryId,
+        hand: () => {
+          saved.delete(deliveryId);
+          return Promise.resolve({ kind: 'handled' });
+        },
+      })),
+    ),
+  });
+
+  await expect(runParty({ party: { ...CRM, concurrencyLimit: 1 }, signal: stop.signal })).resolves.toEqual({ ended: 'stopped' });
+  expect(handed).toEqual([THREE]);
+  expect(reportsWaitingAtHand).toEqual([TWO]);
+  expect(saved.size).toBe(0);
+});
+
+it('keeps looking for deliveries without querying an empty report store again', async () => {
+  const streams = memoryShipWakeups();
+  let reads = 0;
+  const runParty = createRunParty({
+    wakeups: streams.open,
+    crew,
+    handCall,
+    sleep,
+    pollMs: 2_000,
+    againWaitsMs: [1_000],
+    resumeReports: () => {
+      reads += 1;
+      return Promise.resolve([]);
+    },
+  });
+
+  const running = runParty({ party: CRM, signal: stop.signal });
+  await new Promise((resolve) => setImmediate(resolve));
+  const startupLooks = crew.received.length;
+  for (let look = 0; look < 3; look += 1) {
+    streams.wake();
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  stop.abort();
+  await running;
+
+  expect(crew.received).toHaveLength(startupLooks + 3);
+  expect(reads).toBe(1);
+});
+
+it('recovers a report saved after startup when the fleet no longer offers the delivery', async () => {
+  let isReportPending = false;
+  crew.state.waiting = [aPushedDelivery({ deliveryId: ONE })];
+  const streams = memoryShipWakeups();
+  const runParty = createRunParty({
+    wakeups: streams.open,
+    crew,
+    handCall: () => {
+      // The reply was sent and the fleet acknowledged the delivery before the report failed.
+      crew.state.waiting = [];
+      isReportPending = true;
+      return Promise.resolve({ kind: 'again' });
+    },
+    sleep: () => Promise.resolve(),
+    pollMs: 2_000,
+    againWaitsMs: [1_000],
+    resumeReports: (_party, { excluding }) => Promise.resolve(
+      isReportPending && !excluding.includes(ONE) ? [{
+        deliveryId: ONE,
+        hand: () => {
+          isReportPending = false;
+          return Promise.resolve({ kind: 'handled' });
+        },
+      }] : [],
+    ),
+  });
+
+  const running = runParty({ party: CRM, signal: stop.signal });
+  streams.wake();
+  await new Promise((resolve) => setImmediate(resolve));
+  stop.abort();
+  await running;
+
+  expect(isReportPending).toBe(false);
 });
