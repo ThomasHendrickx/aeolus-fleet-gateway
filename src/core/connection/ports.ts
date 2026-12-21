@@ -12,6 +12,11 @@ export interface FleetRefusal {
   message: string;
 }
 
+/** Core's read of the subscriber's current send reach to the party proxy. */
+export interface SendReachDoor {
+  sendReach(crewToken: string, ships: { senderShipId: ShipId; recipientShipId: ShipId }): Promise<Result<{ isReachable: boolean }, FleetRefusal>>;
+}
+
 /** A ship as `fleet.ship` shows it: what the gateway reads of it. */
 export interface FleetShip {
   status: 'awaitingCrew' | 'crewed' | 'retired';
